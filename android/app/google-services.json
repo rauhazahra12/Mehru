@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "505268727052",
+    "project_id": "mehru-c8794",
+    "storage_bucket": "mehru-c8794.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:505268727052:android:7833f338367939e1632d29",
+        "android_client_info": {
+          "package_name": "com.mehru.mehru"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "505268727052-rffmudlo4ac7uq6usos5b5i0hsnu3tj1.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDDpiJxuzTcT2Pofuyx8sm4z19iIm5VK08"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "505268727052-rffmudlo4ac7uq6usos5b5i0hsnu3tj1.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

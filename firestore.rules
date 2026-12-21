@@ -1,0 +1,154 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isVerifiedOwner(uid) {
+      return isOwner(uid) && isEmailVerified();
+    }
+
+    function validAccountMode(mode) {
+      return mode in ['customer', 'lender'];
+    }
+
+    // Private user profiles: users/{uid}
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+
+      allow create: if isOwner(uid)
+        && request.resource.data.uid == uid
+        && request.resource.data.lenderEnabled == false
+        && validAccountMode(request.resource.data.activeMode)
+        && request.resource.data.keys().hasAll([
+          'uid',
+          'fullName',
+          'email',
+          'profileCompleted',
+          'lenderEnabled',
+          'activeMode',
+          'termsAcceptedAt',
+          'createdAt',
+          'updatedAt'
+        ]);
+
+      allow update: if isOwner(uid)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.termsAcceptedAt == resource.data.termsAcceptedAt
+        && request.resource.data.profileCompleted is bool
+        && (
+          resource.data.profileCompleted == false
+          || request.resource.data.profileCompleted == true
+        )
+        && validAccountMode(request.resource.data.activeMode)
+        // Lender activation requires verified email, completed personal profile,
+        // and an existing lender storefront document; cannot be revoked/faked arbitrarily.
+        && (
+          request.resource.data.lenderEnabled == resource.data.lenderEnabled
+          || (
+            isEmailVerified()
+            && resource.data.profileCompleted == true
+            && request.resource.data.lenderEnabled == true
+            && existsAfter(/databases/$(database)/documents/lenders/$(uid))
+          )
+        )
+        // Only allow switching into lender mode if lenderEnabled is true (or already true).
+        && (
+          request.resource.data.activeMode == 'customer'
+          || request.resource.data.lenderEnabled == true
+        );
+
+      allow delete: if false;
+
+      // Private style preferences & measurements subcollection:
+      // users/{uid}/style_profile/preferences
+      // users/{uid}/style_profile/measurements
+      match /style_profile/{docId} {
+        allow read, write: if isVerifiedOwner(uid) && docId in ['preferences', 'measurements'];
+      }
+
+      // Private saved outfit references: users/{uid}/favourites/{outfitId}
+      // Document ID matches outfitId to prevent duplicates.
+      match /favourites/{outfitId} {
+        allow read, delete: if isVerifiedOwner(uid);
+        allow create, update: if isVerifiedOwner(uid)
+          && request.resource.data.outfitId == outfitId
+          && request.resource.data.keys().hasAll(['outfitId', 'savedAt']);
+      }
+    }
+
+    // Public lender storefront & rental policies: lenders/{uid}
+    match /lenders/{uid} {
+      allow read: if isSignedIn();
+
+      allow create: if isVerifiedOwner(uid)
+        && request.resource.data.uid == uid
+        && request.resource.data.lenderType in ['individual', 'boutique']
+        && request.resource.data.emailVerified == true
+        && request.resource.data.activeListingsCount == 0
+        && request.resource.data.completedRentalsCount == 0
+        && request.resource.data.ratingAverage == null
+        && request.resource.data.reviewCount == 0
+        && get(/databases/$(database)/documents/users/$(uid)).data.profileCompleted == true;
+
+      allow update: if isVerifiedOwner(uid)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.lenderType in ['individual', 'boutique']
+        && request.resource.data.emailVerified == resource.data.emailVerified
+        && request.resource.data.activeListingsCount == resource.data.activeListingsCount
+        && request.resource.data.completedRentalsCount == resource.data.completedRentalsCount
+        && request.resource.data.ratingAverage == resource.data.ratingAverage
+        && request.resource.data.reviewCount == resource.data.reviewCount
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.lenderTermsAcceptedAt == resource.data.lenderTermsAcceptedAt;
+
+      allow delete: if false;
+    }
+
+    // Restricted private lender contact & exact collection address: lenders_private/{uid}
+    // Only the lender owner can read/write for now (Module 6 will add confirmed-booking access).
+    match /lenders_private/{uid} {
+      allow read: if isVerifiedOwner(uid);
+      allow create, update: if isVerifiedOwner(uid)
+        && request.resource.data.uid == uid;
+      allow delete: if false;
+    }
+
+    // Public/Lender outfit listings: outfits/{outfitId}
+    match /outfits/{outfitId} {
+      // Customers can only read published listings; lenders can read their own listings.
+      allow read: if isSignedIn() && (
+        resource.data.status == 'published'
+        || isVerifiedOwner(resource.data.lenderId)
+      );
+
+      allow create: if isVerifiedOwner(request.resource.data.lenderId)
+        && request.resource.data.status in ['draft', 'published']
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.lenderEnabled == true;
+
+      allow update: if isVerifiedOwner(resource.data.lenderId)
+        && request.resource.data.lenderId == resource.data.lenderId
+        && resource.data.status != 'suspended'
+        && request.resource.data.status in ['draft', 'published', 'hidden', 'archived'];
+
+      allow delete: if false;
+    }
+
+    // Deny access to all unimplemented collections by default.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
