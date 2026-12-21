@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'core/theme/mehru_theme.dart';
 import 'providers/auth_provider.dart';
+import 'providers/favourites_provider.dart';
 import 'providers/lender_provider.dart';
 import 'providers/marketplace_provider.dart';
 import 'providers/onboarding_provider.dart';
@@ -53,6 +54,9 @@ class MehruApp extends StatelessWidget {
         ),
         ChangeNotifierProvider<MarketplaceProvider>(
           create: (_) => MarketplaceProvider(),
+        ),
+        ChangeNotifierProvider<FavouritesProvider>(
+          create: (_) => FavouritesProvider(),
         ),
       ],
       child: MaterialApp(

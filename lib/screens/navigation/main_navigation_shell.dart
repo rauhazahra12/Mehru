@@ -7,6 +7,7 @@ import '../../providers/auth_provider.dart';
 import '../../providers/lender_provider.dart';
 import '../../providers/marketplace_provider.dart';
 import '../../providers/profile_provider.dart';
+import '../../providers/favourites_provider.dart';
 import '../common/module_placeholder_screen.dart';
 import '../lender/lender_registration_screen.dart';
 import '../lender/lender_storefront_screen.dart';
@@ -48,6 +49,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         context.read<ProfileProvider>().loadAll(uid);
+        context.read<FavouritesProvider>().load();
         if (auth.userProfile?.lenderEnabled == true) {
           context.read<LenderProvider>().loadLenderData(uid);
         }

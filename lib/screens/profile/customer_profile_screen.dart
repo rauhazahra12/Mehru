@@ -14,6 +14,7 @@ import '../lender/lender_registration_screen.dart';
 import '../settings/account_settings_screen.dart';
 import 'edit_profile_screen.dart';
 import 'measurements_screen.dart';
+import '../marketplace/favourites_screen.dart';
 import 'style_questionnaire_screen.dart';
 
 /// Customer Profile screen displaying avatar, name, city, email verification
@@ -260,14 +261,7 @@ class CustomerProfileScreen extends StatelessWidget {
                       icon: Icons.favorite_border_rounded,
                       title: 'Saved Outfits',
                       subtitle: 'Your curated occasionwear favourites',
-                      onTap: () => _openPlaceholder(
-                        context,
-                        eyebrow: 'M E H R U  /  W A R D R O B E',
-                        title: 'Saved Outfits',
-                        description:
-                            'Favourites will appear here once Outfit Details & Favourites (Module 4) is added.',
-                        icon: Icons.favorite_border_rounded,
-                      ),
+                        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const FavouritesScreen())),
                     ),
                     const Divider(height: 1),
                     _ProfileMenuRow(

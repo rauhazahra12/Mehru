@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../models/outfit.dart';
@@ -21,6 +22,7 @@ class ShareService {
 
   static Future<void> shareOutfit(Outfit outfit) async {
     final text = buildOutfitShareMessage(outfit);
+    if (kIsWeb) return;
     await _channel.invokeMethod<void>('shareText', {
       'subject': '${outfit.title} on Mehru',
       'text': text,

@@ -1,6 +1,4 @@
-import 'dart:convert';
-import 'dart:io';
-import 'package:path_provider/path_provider.dart';
+import 'local_store.dart';
 
 /// Lightweight local persistence for non-sensitive UI state such as
 /// first-launch onboarding completion and whether mode selection was completed.
@@ -10,33 +8,8 @@ class LocalStorageService {
   static const String _modeSelectedPrefix = 'mode_selected_';
   static const String _recentSearchesPrefix = 'recent_searches_';
 
-  Future<File> _getPrefsFile() async {
-    final dir = await getApplicationDocumentsDirectory();
-    return File('${dir.path}/$_fileName');
-  }
-
-  Future<Map<String, dynamic>> _readAll() async {
-    try {
-      final file = await _getPrefsFile();
-      if (!await file.exists()) return <String, dynamic>{};
-      final raw = await file.readAsString();
-      if (raw.trim().isEmpty) return <String, dynamic>{};
-      final decoded = jsonDecode(raw);
-      if (decoded is Map<String, dynamic>) return decoded;
-      return <String, dynamic>{};
-    } catch (_) {
-      return <String, dynamic>{};
-    }
-  }
-
-  Future<void> _writeAll(Map<String, dynamic> data) async {
-    try {
-      final file = await _getPrefsFile();
-      await file.writeAsString(jsonEncode(data), flush: true);
-    } catch (_) {
-      // Non-fatal: local preference write failures shouldn't crash auth flows.
-    }
-  }
+  Future<Map<String, dynamic>> _readAll() => readLocalStore();
+  Future<void> _writeAll(Map<String, dynamic> data) => writeLocalStore(data);
 
   Future<bool> isOnboardingCompleted() async {
     final data = await _readAll();

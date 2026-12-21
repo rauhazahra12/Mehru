@@ -3,9 +3,10 @@ import 'package:intl/intl.dart';
 import '../core/theme/mehru_colors.dart';
 import '../core/theme/mehru_typography.dart';
 import '../models/outfit.dart';
+import 'package:provider/provider.dart';
+import '../providers/favourites_provider.dart';
 
 /// Premium reusable portrait outfit card for Home carousels and Explore grid.
-/// Does not include a non-functional favourite button (scheduled for Module 4).
 class OutfitCard extends StatelessWidget {
   const OutfitCard({
     super.key,
@@ -125,7 +126,8 @@ class OutfitCard extends StatelessWidget {
                             ),
                           ),
                         ),
-                    ],
+                      Positioned(top: 4, right: 4, child: Consumer<FavouritesProvider>(builder: (context, favourites, _) => IconButton(visualDensity: VisualDensity.compact, onPressed: () => favourites.toggle(outfit.id), icon: Icon(favourites.contains(outfit.id) ? Icons.favorite : Icons.favorite_border, color: MehruColors.wine), style: IconButton.styleFrom(backgroundColor: MehruColors.ivory.withValues(alpha: .9))))),
+                      ],
                   ),
                 ),
                 Padding(

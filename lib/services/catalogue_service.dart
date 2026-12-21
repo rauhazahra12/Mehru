@@ -83,4 +83,22 @@ class CatalogueService {
     final outfit = Outfit.fromFirestore(doc);
     return outfit.isPublished ? outfit : null;
   }
+
+  Future<OutfitPageResult> fetchPublishedLenderPage({
+    required String lenderId,
+    DocumentSnapshot<Map<String, dynamic>>? startAfter,
+    int pageSize = AppConstants.marketplacePageSize,
+  }) async {
+    Query<Map<String, dynamic>> query = _outfitsCol
+        .where('status', isEqualTo: OutfitStatus.published.value)
+        .where('lenderId', isEqualTo: lenderId)
+        .orderBy('createdAt', descending: true);
+    if (startAfter != null) query = query.startAfterDocument(startAfter);
+    final snapshot = await query.limit(pageSize).get();
+    return OutfitPageResult(
+      outfits: snapshot.docs.map(Outfit.fromFirestore).where((o) => o.isPublished).toList(),
+      lastDocument: snapshot.docs.isNotEmpty ? snapshot.docs.last : null,
+      hasMore: snapshot.docs.length == pageSize,
+    );
+  }
 }
