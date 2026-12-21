@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/mehru_colors.dart';
 import '../../core/theme/mehru_typography.dart';
@@ -71,9 +72,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
     if (_scrollCtrl.position.pixels >=
         _scrollCtrl.position.maxScrollExtent - 240) {
       final auth = context.read<AuthProvider>();
-      context
-          .read<MarketplaceProvider>()
-          .loadMoreExplore(firebaseReady: auth.firebaseReady);
+      context.read<MarketplaceProvider>().loadMoreExplore(
+        firebaseReady: auth.firebaseReady,
+      );
     }
   }
 
@@ -115,10 +116,8 @@ class _ExploreScreenState extends State<ExploreScreen> {
   void _openPreview(Outfit outfit) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => OutfitPreviewScreen(
-          outfitId: outfit.id,
-          initialOutfit: outfit,
-        ),
+        builder: (_) =>
+            OutfitPreviewScreen(outfitId: outfit.id, initialOutfit: outfit),
       ),
     );
   }
@@ -151,15 +150,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
                   padding: const EdgeInsets.fromLTRB(24, 18, 24, 12),
                   sliver: SliverList(
                     delegate: SliverChildListDelegate([
-                      Text(
-                        'D I S C O V E R  /  T H E   M A R K E T P L A C E',
-                        style: MehruTypography.eyebrow(),
-                      ),
+                      Text('MARKETPLACE', style: MehruTypography.eyebrow()),
                       const SizedBox(height: 6),
-                      Text(
-                        'Explore',
-                        style: MehruTypography.displayMedium(),
-                      ),
+                      Text('Explore', style: MehruTypography.displayMedium()),
                       const SizedBox(height: 14),
 
                       // Search input
@@ -226,7 +219,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
                               return ActionChip(
                                 label: Text(term),
                                 backgroundColor: MehruColors.surface,
-                                side: const BorderSide(color: MehruColors.beige),
+                                side: const BorderSide(
+                                  color: MehruColors.beige,
+                                ),
                                 onPressed: () {
                                   _searchCtrl.text = term;
                                   _applyNewFilter(
@@ -246,8 +241,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
                         Wrap(
                           spacing: 8,
                           runSpacing: 6,
-                          children: AppConstants.popularSearchSuggestions
-                              .map((suggestion) {
+                          children: AppConstants.popularSearchSuggestions.map((
+                            suggestion,
+                          ) {
                             return ActionChip(
                               label: Text(suggestion),
                               backgroundColor: MehruColors.blushLight,
@@ -396,11 +392,11 @@ class _ExploreScreenState extends State<ExploreScreen> {
                     sliver: SliverGrid(
                       gridDelegate:
                           const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 2,
-                        mainAxisSpacing: 14,
-                        crossAxisSpacing: 14,
-                        childAspectRatio: 0.56,
-                      ),
+                            crossAxisCount: 2,
+                            mainAxisSpacing: 14,
+                            crossAxisSpacing: 14,
+                            childAspectRatio: 0.56,
+                          ),
                       delegate: SliverChildBuilderDelegate(
                         (_, _) => const OutfitSkeletonCard(),
                         childCount: 4,
@@ -458,21 +454,18 @@ class _ExploreScreenState extends State<ExploreScreen> {
                     sliver: SliverGrid(
                       gridDelegate:
                           const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 2,
-                        mainAxisSpacing: 14,
-                        crossAxisSpacing: 14,
-                        childAspectRatio: 0.56,
-                      ),
-                      delegate: SliverChildBuilderDelegate(
-                        (context, index) {
-                          final outfit = outfits[index];
-                          return OutfitCard(
-                            outfit: outfit,
-                            onTap: () => _openPreview(outfit),
-                          );
-                        },
-                        childCount: outfits.length,
-                      ),
+                            crossAxisCount: 2,
+                            mainAxisSpacing: 14,
+                            crossAxisSpacing: 14,
+                            childAspectRatio: 0.56,
+                          ),
+                      delegate: SliverChildBuilderDelegate((context, index) {
+                        final outfit = outfits[index];
+                        return OutfitCard(
+                          outfit: outfit,
+                          onTap: () => _openPreview(outfit),
+                        );
+                      }, childCount: outfits.length),
                     ),
                   ),
                   if (marketplace.hasMoreExplore)
@@ -528,9 +521,7 @@ class _CategoryChip extends StatelessWidget {
       selected: selected,
       selectedColor: MehruColors.wine,
       backgroundColor: MehruColors.surface,
-      side: BorderSide(
-        color: selected ? MehruColors.wine : MehruColors.beige,
-      ),
+      side: BorderSide(color: selected ? MehruColors.wine : MehruColors.beige),
       labelStyle: MehruTypography.bodyMedium(
         color: selected ? Colors.white : MehruColors.textPrimary,
       ).copyWith(fontWeight: selected ? FontWeight.w600 : FontWeight.w400),

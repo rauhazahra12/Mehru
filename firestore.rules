@@ -72,6 +72,36 @@ service cloud.firestore {
 
       allow delete: if false;
 
+      match /notification_state/read {
+        allow get: if isVerifiedOwner(uid);
+        allow create, update: if isVerifiedOwner(uid)
+          && request.resource.data == {'through': request.time};
+      }
+
+      match /notifications/{key} {
+        allow read: if isVerifiedOwner(uid);
+        allow create: if isEmailVerified() && validActivity(request.resource.data, uid, key);
+      }
+
+      match /gul_history/{id} {
+        allow read, delete: if isVerifiedOwner(uid);
+        allow create, update: if isVerifiedOwner(uid)
+          && request.resource.data.keys().hasOnly(['title', 'turns', 'updatedAt'])
+          && goodText(request.resource.data.title, 1, 100)
+          && request.resource.data.turns is list && request.resource.data.turns.size() <= 24
+          && request.resource.data.updatedAt == request.time;
+      }
+
+      match /gul_looks/{id} {
+        allow read, delete: if isVerifiedOwner(uid);
+        allow create: if isVerifiedOwner(uid)
+          && request.resource.data.keys().hasOnly(['title', 'outfits', 'updatedAt'])
+          && goodText(request.resource.data.title, 1, 100)
+          && request.resource.data.outfits is list
+          && request.resource.data.outfits.size() >= 1 && request.resource.data.outfits.size() <= 3
+          && request.resource.data.updatedAt == request.time;
+      }
+
       // Private style preferences & measurements subcollection:
       // users/{uid}/style_profile/preferences
       // users/{uid}/style_profile/measurements
@@ -118,7 +148,7 @@ service cloud.firestore {
     }
 
     // Restricted private lender contact & exact collection address: lenders_private/{uid}
-    // Only the lender owner can read/write for now (Module 6 will add confirmed-booking access).
+    // Confirmed bookings receive a snapshot of the collection point separately.
     match /lenders_private/{uid} {
       allow read: if isVerifiedOwner(uid);
       allow create, update: if isVerifiedOwner(uid)
@@ -126,24 +156,814 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Public/Lender outfit listings: outfits/{outfitId}
+    function profile(uid) {
+      return get(/databases/$(database)/documents/users/$(uid)).data;
+    }
+
+    function storefront(uid) {
+      return get(/databases/$(database)/documents/lenders/$(uid)).data;
+    }
+
+    function canList(uid) {
+      return isVerifiedOwner(uid) && profile(uid).profileCompleted == true
+        && profile(uid).lenderEnabled == true;
+    }
+
+    function outfitPath(id) {
+      return /databases/$(database)/documents/outfits/$(id);
+    }
+
+    function bookingPath(id) {
+      return /databases/$(database)/documents/bookings/$(id);
+    }
+
+    function lockPath(outfitId, day) {
+      let id = outfitId + '_' + string(day);
+      return /databases/$(database)/documents/rental_locks/$(id);
+    }
+
+    function validPublication(o, l) {
+      return o.commissionAcceptedAt == request.time && o.title is string && o.title.size() > 0 && o.title.size() <= 1000
+        && o.description is string && o.description.size() > 0
+        && o.category in ['Lehenga', 'Saree', 'Gharara', 'Sharara', 'Maxi', 'Peshwas', 'Formal Suit']
+        && o.standardSize is string && o.standardSize.size() > 0
+        && o.rentalPricePkr is int && o.rentalPricePkr > 0 && o.rentalPricePkr <= 10000000
+        && o.securityDepositPkr is int && o.securityDepositPkr >= 0 && o.securityDepositPkr <= 10000000
+        && o.rentalDurationDays is int && o.rentalDurationDays >= 1 && o.rentalDurationDays <= 9
+        && bufferFor(o, l) is int && bufferFor(o, l) >= 0 && bufferFor(o, l) <= 7
+        && o.rentalDurationDays + bufferFor(o, l) <= 9
+        && o.coverImageUrl is string && o.coverImageUrl.matches('https://[^/]+/.+')
+        && o.imageUrls is list && o.imageUrls.size() >= 1 && o.imageUrls.size() <= 6
+        && o.imageUrls.hasAny([o.coverImageUrl])
+        && o.city == l.city && o.lenderName == l.storefrontName;
+    }
+
+    function validListingUpdate(before, after) {
+      return before.status in ['draft', 'published', 'hidden'] && (
+        (before.status == 'draft' && after.status in ['draft', 'published', 'archived'])
+        || (before.status == 'published' && after.status in ['published', 'hidden', 'archived'])
+        || (before.status == 'hidden' && after.status in ['hidden', 'published', 'archived'])
+      );
+    }
+
     match /outfits/{outfitId} {
-      // Customers can only read published listings; lenders can read their own listings.
       allow read: if isSignedIn() && (
-        resource.data.status == 'published'
-        || isVerifiedOwner(resource.data.lenderId)
+        resource.data.status == 'published' || isVerifiedOwner(resource.data.lenderId)
       );
 
-      allow create: if isVerifiedOwner(request.resource.data.lenderId)
-        && request.resource.data.status in ['draft', 'published']
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.lenderEnabled == true;
+      allow create: if canList(request.resource.data.lenderId)
+        && request.resource.data.id == outfitId
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && (request.resource.data.status == 'draft' ||
+          (request.resource.data.status == 'published'
+            && validPublication(request.resource.data, storefront(request.auth.uid))));
 
-      allow update: if isVerifiedOwner(resource.data.lenderId)
+      allow update: if canList(resource.data.lenderId)
+        && request.resource.data.id == outfitId
         && request.resource.data.lenderId == resource.data.lenderId
-        && resource.data.status != 'suspended'
-        && request.resource.data.status in ['draft', 'published', 'hidden', 'archived'];
+        && request.resource.data.get('createdAt', null) == resource.data.get('createdAt', null)
+        && request.resource.data.updatedAt == request.time
+        && validListingUpdate(resource.data, request.resource.data)
+        && (request.resource.data.status != 'published'
+          || validPublication(request.resource.data, storefront(request.auth.uid)));
 
       allow delete: if false;
+    }
+
+    function participant(b) {
+      return isEmailVerified() && (isOwner(b.customerId) || isOwner(b.lenderId));
+    }
+
+    function nonNull(map, key, fallback) {
+      return map.get(key, null) == null ? fallback : map[key];
+    }
+
+    function policy(map, key, fallback) {
+      return map.get(key, null) == null || map[key] == '' ? fallback : map[key];
+    }
+
+    function bufferFor(o, l) {
+      return nonNull(o, 'cleaningBufferDays', l.cleaningPrepDays);
+    }
+
+    function pkTime(day, minute) {
+      return timestamp.value(day * 86400000 + (minute - 300) * 60000);
+    }
+
+    function validPeriod(p) {
+      return p.keys().hasOnly(['event', 'start', 'end', 'collectionMinute', 'returnMinute'])
+        && p.start is int && p.end is int && p.event is int
+        && p.start >= 20000 && p.end <= 100000 && p.start <= p.event && p.event <= p.end
+        && p.collectionMinute is int && p.collectionMinute >= 0 && p.collectionMinute < 1440
+        && p.returnMinute is int && p.returnMinute >= 0 && p.returnMinute < 1440
+        && pkTime(p.start, p.collectionMinute) > request.time
+        && pkTime(p.end, p.returnMinute) > pkTime(p.start, p.collectionMinute)
+        && pkTime(p.end, 0) <= request.time + duration.value(365, 'd');
+    }
+
+    function validAmounts(b, o) {
+      let extra = b.period.end - b.period.start + 1 - b.includedDays;
+      return b.includedDays == nonNull(o, 'rentalDurationDays', 1)
+        && b.includedDays is int && b.includedDays > 0
+        && b.additionalDailyRate == nonNull(o, 'additionalDailyRatePkr', 0)
+        && b.additionalDailyRate is int && b.additionalDailyRate >= 0 && b.additionalDailyRate <= 10000000
+        && b.baseRentalAmount == o.rentalPricePkr && b.baseRentalAmount is int && b.baseRentalAmount > 0
+        && (extra <= 0 || b.additionalDailyRate > 0)
+        && b.rentalAmount is int
+        && b.rentalAmount == b.baseRentalAmount + (extra > 0 ? extra * b.additionalDailyRate : 0)
+        && b.securityDeposit is int && b.securityDeposit >= 0
+        && b.securityDeposit == nonNull(o, 'securityDepositPkr', 0)
+        && b.totalAmount == b.rentalAmount + b.securityDeposit
+        && b.commissionAmount is int && b.commissionAmount >= 0
+        && b.commissionAmount * 100 <= b.rentalAmount * 15 + 50
+        && b.commissionAmount * 100 > b.rentalAmount * 15 - 50
+        && b.dailyLateFeePkr == nonNull(o, 'dailyLateFeePkr', 0)
+        && b.dailyLateFeePkr is int && b.dailyLateFeePkr >= 0;
+    }
+
+    function primaryImage(o) {
+      let images = o.get('imageUrls', []);
+      return policy(o, 'coverImageUrl', images.size() == 0 ? null : images[0]);
+    }
+
+    function validAgreement(b, o, l) {
+      return b.outfitSnapshot == {
+        'title': o.title, 'category': o.category, 'size': o.standardSize,
+        'imageUrl': primaryImage(o), 'condition': o.get('condition', 'Gently Worn'),
+        'accessories': o.get('includedAccessories', [])
+      } && b.agreement == {
+        'generalTerms': l.generalRentalTerms,
+        'pickup': policy(o, 'pickupSummary', l.collectionHours),
+        'cleaning': policy(o, 'cleaningRequirements', 'Return the outfit with its included accessories. Follow any garment care instructions agreed at collection.'),
+        'alterations': policy(o, 'alterationPolicy', l.alterationPolicy),
+        'lateReturn': l.lateReturnPolicy,
+        'damage': policy(o, 'damagePolicy', l.damagePolicy),
+        'missingAccessories': policy(o, 'missingAccessoryPolicy', l.missingAccessoryPolicy),
+        'cancellation': 'Either participant may cancel before collection. Any payments received are reviewed for refunds under the agreed terms; nothing is forfeited automatically.'
+      };
+    }
+
+    function validRequest(b) {
+      let o = get(outfitPath(b.outfitId)).data;
+      let l = storefront(b.lenderId);
+      let customer = profile(b.customerId);
+      return b.keys().hasOnly([
+        'customerId', 'lenderId', 'outfitId', 'customerName', 'lenderName',
+        'outfitSnapshot', 'styleSnapshot', 'period', 'reservedEnd', 'cleaningBufferDays', 'preparationBufferDays',
+        'baseRentalAmount', 'includedDays', 'additionalDailyRate', 'rentalAmount',
+        'securityDeposit', 'commissionAmount', 'totalAmount', 'dailyLateFeePkr', 'status',
+        'paymentStatus', 'depositStatus', 'settlementStatus', 'agreement', 'agreementAcceptedAt',
+        'note', 'expiresAt', 'createdAt', 'updatedAt', 'statusTimes'
+      ])
+        && b.customerId != b.lenderId && customer.profileCompleted == true
+        && b.customerName == customer.fullName && b.lenderName == l.storefrontName
+        && o.status == 'published' && o.lenderId == b.lenderId
+        && validPeriod(b.period) && b.cleaningBufferDays == bufferFor(o, l)
+        && b.cleaningBufferDays is int && b.cleaningBufferDays >= 0 && b.cleaningBufferDays <= 7
+        && b.preparationBufferDays == 0 && b.reservedEnd == b.period.end + b.cleaningBufferDays
+        && b.reservedEnd - b.period.start < 9
+        && validAmounts(b, o) && validAgreement(b, o, l)
+        && b.styleSnapshot == {
+          'city': o.city, 'occasions': o.get('occasions', []),
+          'colors': o.get('colors', []), 'styles': o.get('styleTags', [])
+        }
+        && b.note is string && b.note.size() <= 500
+        && b.status == 'requested' && b.paymentStatus == 'unpaid'
+        && b.depositStatus == 'uncollected' && b.settlementStatus == 'pending'
+        && b.expiresAt == pkTime(b.period.start, b.period.collectionMinute)
+        && b.createdAt == request.time && b.updatedAt == request.time
+        && b.agreementAcceptedAt == request.time && b.statusTimes == {'requested': request.time};
+    }
+
+    function validTransition(before, after) {
+      return after.updatedAt == request.time
+        && after.statusTimes.diff(before.statusTimes).affectedKeys().hasOnly([after.status])
+        && !(after.status in before.statusTimes)
+        && after.statusTimes[after.status] == request.time;
+    }
+
+    function reservationDay(b, bookingId, releasing, offset) {
+      let day = b.period.start + offset;
+      return day > b.reservedEnd
+        || (releasing ? !existsAfter(lockPath(b.outfitId, day))
+          : getAfter(lockPath(b.outfitId, day)).data.bookingId == bookingId);
+    }
+
+    function checksReservation(b, bookingId, releasing) {
+      // Keep this window within the access budget for the booking write.
+      return reservationDay(b, bookingId, releasing, 0)
+        && reservationDay(b, bookingId, releasing, 1)
+        && reservationDay(b, bookingId, releasing, 2)
+        && reservationDay(b, bookingId, releasing, 3)
+        && reservationDay(b, bookingId, releasing, 4)
+        && reservationDay(b, bookingId, releasing, 5)
+        && reservationDay(b, bookingId, releasing, 6)
+        && reservationDay(b, bookingId, releasing, 7)
+        && reservationDay(b, bookingId, releasing, 8);
+    }
+
+    function acceptRequest(before, after, id) {
+      let item = get(outfitPath(before.outfitId)).data;
+      return isOwner(before.lenderId)
+        && before.status == 'requested' && before.expiresAt > request.time
+        && after.status == 'awaitingPayment'
+        && after.diff(before).affectedKeys().hasOnly(['status', 'updatedAt', 'statusTimes', 'expiresAt'])
+        && validTransition(before, after)
+        && after.expiresAt > request.time && after.expiresAt <= before.expiresAt
+        && after.expiresAt <= request.time + duration.value(24, 'h')
+        && item.status == 'published' && item.lenderId == before.lenderId
+        && checksReservation(before, id, false);
+    }
+
+    function closeRequest(before, after, id) {
+      return (before.status in ['requested', 'awaitingPayment']
+          || (before.status == 'confirmed' && after.status == 'cancelled'
+            && !('collectionCustomer' in before) && !('collectionLender' in before)))
+        && after.diff(before).affectedKeys().hasOnly([
+          'status', 'updatedAt', 'statusTimes', 'rejectionReason', 'settlementStatus'
+        ])
+        && after.settlementStatus == (after.status in ['cancelled', 'expired'] ? 'refundReview' : before.settlementStatus)
+        && validTransition(before, after)
+        && (
+          (after.status == 'rejected' && before.status == 'requested'
+            && isOwner(before.lenderId) && after.rejectionReason is string && after.rejectionReason.size() <= 500)
+          || (after.status == 'cancelled' && !('rejectionReason' in after))
+          || (after.status == 'expired' && before.expiresAt <= request.time && !('rejectionReason' in after))
+        )
+        && (before.status == 'requested' || checksReservation(before, id, true));
+    }
+
+    function reportIssue(before, after) {
+      return before.paymentStatus == 'paid' && validTransition(before, after) && (
+        (before.status == 'collected' && after.status == 'overdue'
+          && isOwner(before.lenderId) && !('actualReturnAt' in before)
+          && pkTime(before.period.end, before.period.returnMinute) < request.time
+          && after.diff(before).affectedKeys().hasOnly(['status', 'statusTimes', 'updatedAt']))
+        || (before.status == 'returned' && after.status == 'disputed'
+          && after.disputeOpenedBy == request.auth.uid
+          && after.disputeReason is string && after.disputeReason.size() > 0 && after.disputeReason.size() <= 500
+          && after.diff(before).affectedKeys().hasOnly([
+            'status', 'statusTimes', 'updatedAt', 'disputeOpenedBy', 'disputeReason'
+          ]))
+      );
+    }
+
+    function validReport(r, accessories) {
+      return r.keys().hasOnly(['condition', 'cleaning', 'notes', 'accessories',
+          'missingAccessories', 'evidenceRefs', 'confirmedAt'])
+        && r.condition in ['As agreed', 'Condition issue']
+        && r.cleaning in ['Clean', 'Cleaning needed']
+        && r.notes is string && r.notes.size() <= 1000
+        && r.accessories is list && r.missingAccessories is list
+        && accessories.hasAll(r.accessories) && accessories.hasAll(r.missingAccessories)
+        && !r.accessories.hasAny(r.missingAccessories)
+        && r.accessories.toSet().union(r.missingAccessories.toSet()) == accessories.toSet()
+        && r.evidenceRefs is list && r.evidenceRefs.size() <= 3
+        && r.confirmedAt == request.time;
+    }
+
+    function handover(before, after, returning) {
+      let base = returning ? 'return' : 'collection';
+      let lender = request.auth.uid == before.lenderId;
+      let own = base + (lender ? 'Lender' : 'Customer');
+      let other = base + (lender ? 'Customer' : 'Lender');
+      let stamp = returning ? 'returnedAt' : 'collectedAt';
+      let done = returning ? 'returned' : 'collected';
+      let changed = after.diff(before).affectedKeys();
+      return before.paymentStatus == 'paid'
+        && (returning ? before.status in ['collected', 'overdue'] : before.status == 'confirmed')
+        && !(own in before) && validReport(after[own], before.outfitSnapshot.accessories)
+        && after.updatedAt == request.time
+        && (!returning || (('actualReturnAt' in before)
+          ? after.actualReturnAt == before.actualReturnAt : after.actualReturnAt == request.time))
+        && (other in before
+          ? (changed.hasOnly([own, stamp, 'actualReturnAt', 'status', 'statusTimes', 'updatedAt'])
+            && after.status == done && after[stamp] == request.time && validTransition(before, after))
+          : changed.hasOnly([own, 'actualReturnAt', 'updatedAt']))
+        && (returning || (before.depositStatus == 'held' && !changed.hasAny(['actualReturnAt'])));
+    }
+
+    match /bookings/{id} {
+      allow read: if participant(resource.data);
+      allow create: if isVerifiedOwner(request.resource.data.customerId)
+        && id.matches('^[a-zA-Z0-9]{20}$')
+        && validRequest(request.resource.data);
+      allow update: if participant(resource.data) && (
+        acceptRequest(resource.data, request.resource.data, id)
+        || closeRequest(resource.data, request.resource.data, id)
+        || reportIssue(resource.data, request.resource.data)
+        || handover(resource.data, request.resource.data, false)
+        || handover(resource.data, request.resource.data, true)
+        || confirmPaid(resource.data, request.resource.data, id)
+        || confirmCashHeld(resource.data, request.resource.data, id)
+        || completeSettlement(resource.data, request.resource.data, id)
+      );
+      allow update: if isEmailVerified() && confirmFromCommission(resource.data, request.resource.data, id);
+      allow delete: if false;
+
+      match /private_checkout/wallets {
+        function savedSettings(b) {
+          let path = /databases/$(database)/documents/lender_payment_settings/$(b.lenderId);
+          return exists(path) ? get(path).data : {};
+        }
+
+        function acceptedWalletSnapshot(before, after) {
+          return isVerifiedOwner(before.lenderId)
+            && before.status == 'requested' && after.status == 'awaitingPayment'
+            && after.updatedAt == request.time && validSnapshot(before);
+        }
+
+        function validSnapshot(b) {
+          let saved = savedSettings(b);
+          let next = request.resource.data;
+          return next.keys().hasOnly(['email', 'easypaisa', 'jazzcash'])
+            && next.email == request.auth.token.email
+            && next.get('easypaisa', null) == saved.get('easypaisa', null)
+            && next.get('jazzcash', null) == saved.get('jazzcash', null);
+        }
+
+        function hasCheckoutAccess(b) {
+          return participant(b) && (isOwner(b.lenderId) ||
+            (b.status == 'awaitingPayment' && b.expiresAt > request.time) ||
+            b.status == 'confirmed');
+        }
+
+        allow get: if hasCheckoutAccess(get(bookingPath(id)).data);
+        function refreshWallets(b) {
+          return isVerifiedOwner(b.lenderId) && b.status == 'awaitingPayment'
+            && b.expiresAt > request.time && !exists(paymentPath(id, 'lender')) && validSnapshot(b);
+        }
+
+        allow create: if acceptedWalletSnapshot(get(bookingPath(id)).data, getAfter(bookingPath(id)).data)
+          || refreshWallets(get(bookingPath(id)).data);
+        allow update: if refreshWallets(get(bookingPath(id)).data);
+      }
+
+      match /financials/settlement {
+        allow get: if participant(get(bookingPath(id)).data);
+        allow create: if chargeProposal(get(bookingPath(id)).data, request.resource.data);
+        allow update: if changeSettlement(get(bookingPath(id)).data, resource.data, request.resource.data, id);
+      }
+
+      match /handover/collection {
+        function privateCollectionMatches(b, d) {
+          let p = get(/databases/$(database)/documents/lenders_private/$(b.lenderId)).data;
+          return d == {'address': p.collectionAddress, 'instructions': p.collectionInstructions};
+        }
+
+        function canReadPoint(b) {
+          return participant(b) && (isOwner(b.lenderId) ||
+            (b.paymentStatus == 'paid' && b.status in [
+              'confirmed', 'collected', 'overdue', 'returned', 'completed', 'disputed'
+            ]));
+        }
+
+        function canSavePoint(before, after) {
+          return isVerifiedOwner(before.lenderId)
+            && before.status == 'requested' && after.status == 'awaitingPayment'
+            && after.updatedAt == request.time && privateCollectionMatches(after, request.resource.data);
+        }
+
+        allow get: if canReadPoint(get(bookingPath(id)).data);
+        allow create: if canSavePoint(get(bookingPath(id)).data, getAfter(bookingPath(id)).data);
+        allow update, delete, list: if false;
+      }
+    }
+
+    function bookingLock(lock, b) {
+      return b.status == 'awaitingPayment' && b.updatedAt == request.time
+        && lock.lenderId == b.lenderId && lock.outfitId == b.outfitId
+        && lock.day >= b.period.start && lock.day <= b.reservedEnd
+        && lock.kind == (lock.day <= b.period.end ? 'rental' : 'cleaning');
+    }
+
+    function canRelease(lock, b) {
+      return participant(b) && b.outfitId == lock.outfitId && b.lenderId == lock.lenderId
+        && b.status in ['cancelled', 'expired'] && b.settlementStatus == 'refundReview';
+    }
+
+    match /rental_locks/{lockId} {
+      // Calendar data has no customer identity, contact details or agreement.
+      allow read: if isSignedIn();
+      allow create: if isVerifiedOwner(request.resource.data.lenderId)
+        && request.resource.data.keys().hasOnly(['outfitId', 'lenderId', 'day', 'kind', 'bookingId'])
+        && request.resource.data.day is int && request.resource.data.day >= 20000
+        && request.resource.data.day <= 100000
+        && lockPath(request.resource.data.outfitId, request.resource.data.day)
+          == /databases/$(database)/documents/rental_locks/$(lockId)
+        && (
+          (request.resource.data.kind == 'manual' && request.resource.data.bookingId == null
+            && canList(request.resource.data.lenderId)
+            && get(outfitPath(request.resource.data.outfitId)).data.lenderId == request.auth.uid
+            && pkTime(request.resource.data.day + 1, 0) > request.time
+            && pkTime(request.resource.data.day, 0) <= request.time + duration.value(365, 'd'))
+          || (request.resource.data.kind in ['rental', 'cleaning']
+            && bookingLock(request.resource.data, getAfter(bookingPath(request.resource.data.bookingId)).data))
+        );
+
+      allow delete: if
+        (resource.data.kind == 'manual' && isVerifiedOwner(resource.data.lenderId))
+        || (resource.data.kind in ['rental', 'cleaning']
+          && canRelease(resource.data, getAfter(bookingPath(resource.data.bookingId)).data));
+      allow update: if false;
+    }
+
+    function platformPayment() {
+      return get(/databases/$(database)/documents/mehru_payment_config/checkout).data;
+    }
+
+    function isPaymentVerifier(uid) {
+      let config = platformPayment();
+      return isVerifiedOwner(uid) && config.verifierUid == uid
+        && config.email == request.auth.token.email;
+    }
+
+    function goodText(value, min, max) {
+      return value is string && value.size() >= min && value.size() <= max;
+    }
+
+    function mobile(value) {
+      return value is string && value.matches('^[+]923[0-9]{9}$');
+    }
+
+    function validWallet(wallet) {
+      return wallet is map && wallet.keys().hasOnly(['name', 'number'])
+        && goodText(wallet.name, 2, 80) && mobile(wallet.number);
+    }
+
+    match /lender_payment_settings/{uid} {
+      allow get: if isVerifiedOwner(uid);
+      allow create, update: if canList(uid)
+        && request.resource.data.keys().hasOnly(['email', 'easypaisa', 'jazzcash'])
+        && request.resource.data.email == request.auth.token.email
+        && (!('easypaisa' in request.resource.data) || validWallet(request.resource.data.easypaisa))
+        && (!('jazzcash' in request.resource.data) || validWallet(request.resource.data.jazzcash));
+    }
+
+    match /mehru_payment_config/checkout {
+      allow get: if isEmailVerified();
+    }
+
+    function paymentPath(bookingId, component) {
+      let key = bookingId + '_' + component;
+      return /databases/$(database)/documents/rental_payments/$(key);
+    }
+
+    function walletSnapshot(id) {
+      return get(/databases/$(database)/documents/bookings/$(id)/private_checkout/wallets).data;
+    }
+
+    function paymentRecipient(p) {
+      return isVerifiedOwner(p.recipientId)
+        && (p.component == 'lender' || isPaymentVerifier(p.recipientId));
+    }
+
+    function validPaymentMethod(p) {
+      return (p.method == 'cash' && p.component == 'lender' && !('proofId' in p))
+        || (p.method in ['easypaisa', 'jazzcash']
+          && goodText(p.proofId, 1, 100)
+          && validWallet((p.component == 'commission' ? platformPayment() : walletSnapshot(p.bookingId))[p.method]));
+    }
+
+    function proofPath(key, attempt) {
+      return /databases/$(database)/documents/rental_payments/$(key)/proofs/$(attempt);
+    }
+
+    function submitPayment(p, b, key, attempt) {
+      return isVerifiedOwner(b.customerId) && p.customerId == b.customerId
+        && b.status == 'awaitingPayment' && b.expiresAt > request.time
+        && p.keys().hasOnly(['bookingId', 'component', 'customerId', 'lenderId',
+          'recipientId', 'amount', 'method', 'status', 'attempt', 'submittedAt', 'proofId'])
+        && p.component in ['commission', 'lender'] && key == p.bookingId + '_' + p.component
+        && p.lenderId == b.lenderId && p.customerId != p.recipientId
+        && goodText(p.recipientId, 1, 128)
+        && p.recipientId == (p.component == 'commission' ? platformPayment().verifierUid : b.lenderId)
+        && p.amount == (p.component == 'commission' ? b.commissionAmount : b.totalAmount - b.commissionAmount)
+        && p.amount is int && p.attempt == attempt && p.status == 'awaitingVerification'
+        && p.submittedAt == request.time && validPaymentMethod(p)
+        && (p.method == 'cash' ||
+          getAfter(proofPath(key, p.proofId)).data.confirmedAt == request.time);
+    }
+
+    function reviewPayment(p, next) {
+      return paymentRecipient(p) && !isOwner(p.customerId)
+        && p.status == 'awaitingVerification' && next.reviewedAt == request.time
+        && next.verifiedBy == request.auth.uid
+        && next.diff(p).affectedKeys().hasOnly(['status', 'reviewedAt', 'verifiedBy', 'rejectionReason'])
+        && ((next.status == 'verified' && !('rejectionReason' in next))
+          || (next.status == 'rejected' && goodText(next.rejectionReason, 1, 500)));
+    }
+
+    function cashReceived(p, next, b) {
+      return p.component == 'lender' && p.method == 'cash' && p.status == 'verified'
+        && b.status == 'confirmed' && isVerifiedOwner(b.lenderId)
+        && !('cashReceivedAt' in p) && next.cashReceivedAt == request.time
+        && next.cashReceivedBy == request.auth.uid
+        && next.diff(p).affectedKeys().hasOnly(['cashReceivedAt', 'cashReceivedBy'])
+        && getAfter(bookingPath(p.bookingId)).data.depositStatus == 'held';
+    }
+
+    function markRefundReview(p, next) {
+      let b = getAfter(bookingPath(p.bookingId)).data;
+      return participant(b) && b.status in ['cancelled', 'expired']
+        && b.updatedAt == request.time && next.refundReviewAt == request.time
+        && !('refundReviewAt' in p) && next.diff(p).affectedKeys().hasOnly(['refundReviewAt']);
+    }
+
+    function recordRefund(p, next, b) {
+      let refund = next.get('refund', {});
+      return b.status in ['cancelled', 'expired'] && p.status == 'verified'
+        && (p.method != 'cash' || 'cashReceivedAt' in p)
+        && next.diff(p).affectedKeys().hasOnly(['refund'])
+        && ((!('refund' in p) && paymentRecipient(p)
+          && refund.keys().hasOnly(['amount', 'terms', 'by', 'recordedAt'])
+          && refund.amount is int && refund.amount >= 0 && refund.amount <= p.amount
+          && goodText(refund.terms, 1, 500) && refund.by == request.auth.uid
+          && refund.recordedAt == request.time)
+        || ('refund' in p && isVerifiedOwner(p.customerId)
+          && !('confirmedAt' in p.refund) && refund.confirmedAt == request.time
+          && refund.diff(p.refund).affectedKeys().hasOnly(['confirmedAt'])));
+    }
+
+    match /rental_payments/{key} {
+      allow get: if participant(get(bookingPath(key.split('_')[0])).data)
+        || (resource.data.component == 'commission' && paymentRecipient(resource.data));
+      allow list: if isEmailVerified() && resource.data.component == 'commission'
+        && isPaymentVerifier(request.auth.uid) && resource.data.recipientId == request.auth.uid;
+      allow create: if submitPayment(request.resource.data, get(bookingPath(request.resource.data.bookingId)).data, key, 1);
+      allow update: if (
+          resource.data.status == 'rejected'
+          && submitPayment(request.resource.data, get(bookingPath(resource.data.bookingId)).data, key, resource.data.attempt + 1)
+        )
+        || reviewPayment(resource.data, request.resource.data)
+        || cashReceived(resource.data, request.resource.data, get(bookingPath(resource.data.bookingId)).data)
+        || recordRefund(resource.data, request.resource.data, get(bookingPath(resource.data.bookingId)).data)
+        || markRefundReview(resource.data, request.resource.data);
+
+      match /proofs/{proofId} {
+        function validProof(proof, payment) {
+          return isVerifiedOwner(payment.customerId) && payment.proofId == proofId
+            && payment.submittedAt == request.time && proof.confirmedAt == request.time
+            && proof.customerId == payment.customerId && proof.recipientId == payment.recipientId
+            && proof.keys().hasOnly(['customerId', 'recipientId', 'sender', 'phone', 'reference', 'evidenceId', 'confirmedAt'])
+            && goodText(proof.sender, 2, 80) && mobile(proof.phone)
+            && goodText(proof.reference, 1, 100)
+            && proof.evidenceId is string && proof.evidenceId.matches('^[a-zA-Z0-9_-]{1,100}$');
+        }
+
+        allow get: if isVerifiedOwner(resource.data.customerId)
+          || (isVerifiedOwner(resource.data.recipientId)
+            && (key.split('_')[1] == 'lender' || isPaymentVerifier(resource.data.recipientId)));
+        allow create: if validProof(request.resource.data,
+          getAfter(/databases/$(database)/documents/rental_payments/$(key)).data);
+      }
+    }
+
+    function confirmPaid(before, after, id) {
+      let commission = getAfter(paymentPath(id, 'commission')).data;
+      let lender = getAfter(paymentPath(id, 'lender')).data;
+      // Awaiting-payment locks can only be released with the booking's close transition.
+      return before.status == 'awaitingPayment' && after.status == 'confirmed'
+        && before.expiresAt > request.time && validTransition(before, after)
+        && commission.status == 'verified' && lender.status == 'verified'
+        && after.paymentStatus == 'paid' && after.depositStatus == (lender.method == 'cash' ? 'uncollected' : 'held')
+        && after.diff(before).affectedKeys().hasOnly(['status', 'statusTimes', 'updatedAt', 'paymentStatus', 'depositStatus']);
+    }
+
+    function confirmFromCommission(before, after, id) {
+      let p = getAfter(paymentPath(id, 'commission')).data;
+      return before.status == 'awaitingPayment' && after.status == 'confirmed'
+        && p.reviewedAt == request.time && paymentRecipient(p)
+        && confirmPaid(before, after, id);
+    }
+
+    match /checkout_readiness/{id} {
+      function validReadiness(b, p, d) {
+        return isVerifiedOwner(b.lenderId) && b.status == 'awaitingPayment'
+          && b.expiresAt > request.time && p.status == 'verified' && p.reviewedAt == request.time
+          && d == {'cash': p.method == 'cash', 'expiresAt': b.expiresAt};
+      }
+
+      allow get: if isEmailVerified() && isPaymentVerifier(request.auth.uid)
+        && get(paymentPath(id, 'commission')).data.recipientId == request.auth.uid;
+      allow create: if validReadiness(get(bookingPath(id)).data,
+        getAfter(paymentPath(id, 'lender')).data, request.resource.data);
+    }
+
+    function confirmCashHeld(before, after, id) {
+      return isOwner(before.lenderId) && before.status == 'confirmed'
+        && before.depositStatus == 'uncollected' && after.depositStatus == 'held'
+        && after.updatedAt == request.time
+        && after.diff(before).affectedKeys().hasOnly(['depositStatus', 'updatedAt'])
+        && getAfter(paymentPath(id, 'lender')).data.cashReceivedAt == request.time;
+    }
+
+    function chargeKeys() {
+      return ['late', 'damage', 'cleaning', 'accessories', 'loss'];
+    }
+
+    function validCharge(items, key) {
+      let item = items.get(key, null);
+      return item == null ? !(key in items) : item is map
+        && item.keys().hasOnly(['amount', 'reason', 'evidence'])
+        && item.amount is int && item.amount > 0 && item.amount <= 10000000
+        && goodText(item.reason, 1, 500)
+        && (!('evidence' in item) || (item.evidence is string && item.evidence.matches('^[a-zA-Z0-9_-]{1,100}$')));
+    }
+
+    function chargeProposal(b, d) {
+      return isVerifiedOwner(b.lenderId) && b.status == 'returned'
+        && d.lenderId == b.lenderId && d.proposedAt == request.time
+        && d.keys().hasOnly(['items', 'lenderId', 'proposedAt'])
+        && d.items is map && d.items.keys().hasOnly(chargeKeys())
+        && validCharge(d.items, 'late') && validCharge(d.items, 'damage')
+        && validCharge(d.items, 'cleaning') && validCharge(d.items, 'accessories')
+        && validCharge(d.items, 'loss');
+    }
+
+    function chargeResponse(previous, next) {
+      return !('respondedAt' in previous) && next.respondedAt == request.time
+        && next.diff(previous).affectedKeys().hasOnly(['accepted', 'disputed', 'disputeReason', 'respondedAt'])
+        && next.accepted is list && next.disputed is list
+        && !next.accepted.hasAny(next.disputed)
+        && next.accepted.toSet().union(next.disputed.toSet()) == previous.items.keys().toSet()
+        && next.accepted.size() == next.accepted.toSet().size()
+        && next.disputed.size() == next.disputed.toSet().size()
+        && goodText(next.disputeReason, next.disputed.size() > 0 ? 1 : 0, 500);
+    }
+
+    function acceptedCharge(d, key) {
+      return key in d.accepted ? d.items[key].amount : 0;
+    }
+
+    function chargeSettlement(b, previous, next) {
+      let total = acceptedCharge(previous, 'late') + acceptedCharge(previous, 'damage')
+        + acceptedCharge(previous, 'cleaning') + acceptedCharge(previous, 'accessories')
+        + acceptedCharge(previous, 'loss');
+      return previous.disputed.size() == 0 && !('settledAt' in previous)
+        && next.settledAt == request.time
+        && next.diff(previous).affectedKeys().hasOnly(['settledAt', 'refund', 'outstanding'])
+        && next.refund == (b.securityDeposit > total ? b.securityDeposit - total : 0)
+        && next.outstanding == (total > b.securityDeposit ? total - b.securityDeposit : 0);
+    }
+
+    function changeSettlement(b, previous, next, id) {
+      return b.status == 'returned' && isEmailVerified() && (
+        (isOwner(b.customerId) && chargeResponse(previous, next)
+          && (next.disputed.size() == 0 || getAfter(bookingPath(id)).data.status == 'disputed'))
+        || (isOwner(b.lenderId) && chargeSettlement(b, previous, next))
+        || (isOwner(b.customerId) && 'settledAt' in previous && !('confirmedAt' in previous)
+          && next.confirmedAt == request.time && next.diff(previous).affectedKeys().hasOnly(['confirmedAt'])
+          && getAfter(bookingPath(id)).data.status == 'completed')
+      );
+    }
+
+    function completeSettlement(before, after, id) {
+      return before.status == 'returned' && after.status == 'completed' && isOwner(before.customerId)
+        && validTransition(before, after) && after.depositStatus == 'settled' && after.settlementStatus == 'settled'
+        && after.diff(before).affectedKeys().hasOnly(['status', 'statusTimes', 'updatedAt', 'depositStatus', 'settlementStatus'])
+        && getAfter(/databases/$(database)/documents/bookings/$(id)/financials/settlement).data.confirmedAt == request.time;
+    }
+
+    function chatPath(id) {
+      return /databases/$(database)/documents/conversations/$(id);
+    }
+
+    function messagePath(chat, id) {
+      return /databases/$(database)/documents/conversations/$(chat)/messages/$(id);
+    }
+
+    function chatParticipant(c) {
+      return isEmailVerified() && request.auth.uid in c.participants;
+    }
+
+    function chatMemberAllowed(c) {
+      return chatParticipant(c) && profile(request.auth.uid).profileCompleted == true;
+    }
+
+    function newChat(c, id) {
+      let account = profile(c.customerId);
+      let lender = storefront(c.lenderId);
+      return isVerifiedOwner(c.customerId) && c.customerId != c.lenderId
+        && id == c.customerId + '_' + c.lenderId
+        && account.profileCompleted == true && lender.uid == c.lenderId
+        && c == {
+          'customerId': c.customerId, 'lenderId': c.lenderId,
+          'participants': [c.customerId, c.lenderId],
+          'customerName': account.fullName, 'lenderName': lender.storefrontName,
+          'lenderAvatar': lender.get('logoUrl', null),
+          'customerSent': 0, 'lenderSent': 0, 'customerRead': 0, 'lenderRead': 0,
+          'updatedAt': request.time
+        };
+    }
+
+    function chatRead(c, next) {
+      let customer = isOwner(c.customerId);
+      let field = customer ? 'customerRead' : 'lenderRead';
+      return next.diff(c).affectedKeys().hasOnly([field])
+        && next[field] is int && next[field] > c[field]
+        && next[field] <= c[customer ? 'lenderSent' : 'customerSent'];
+    }
+
+    function chatSend(c, next, id) {
+      let field = isOwner(c.customerId) ? 'customerSent' : 'lenderSent';
+      let m = getAfter(messagePath(id, next.latestId)).data;
+      return goodText(next.latestId, 1, 100) && m.sentAt == request.time
+        && m.senderId == request.auth.uid && m.text == next.latestText
+        && next.latestSender == request.auth.uid && next.updatedAt == request.time
+        && next[field] == c[field] + 1
+        && next.diff(c).affectedKeys().hasOnly([field, 'latestId', 'latestText', 'latestSender', 'updatedAt']);
+    }
+
+    function matchesOutfit(c, id) {
+      let o = get(outfitPath(id)).data;
+      return o.status == 'published' && o.lenderId == c.lenderId;
+    }
+
+    function matchesBooking(c, id) {
+      let b = get(bookingPath(id)).data;
+      return b.customerId == c.customerId && b.lenderId == c.lenderId;
+    }
+
+    function validMessage(c, after, m, id) {
+      return chatMemberAllowed(c) && m.senderId == request.auth.uid
+        && m.keys().hasOnly(['senderId', 'text', 'sentAt', 'sequence', 'senderSequence',
+          'safetyAcknowledgedAt', 'outfitId', 'bookingId', 'attachment'])
+        && goodText(m.text, 1, 2000) && m.sentAt == request.time
+        && after.latestId == id && after.updatedAt == request.time
+        && m.sequence == c.customerSent + c.lenderSent + 1
+        && m.senderSequence == (isOwner(c.customerId) ? c.customerSent : c.lenderSent) + 1
+        && (!('safetyAcknowledgedAt' in m) || m.safetyAcknowledgedAt == request.time)
+        && (!('outfitId' in m) || matchesOutfit(c, m.outfitId))
+        && (!('bookingId' in m) || matchesBooking(c, m.bookingId))
+        && (!('attachment' in m) || (m.attachment is string && m.attachment.matches('^[a-zA-Z0-9_-]{1,100}$')));
+    }
+
+    match /conversations/{id} {
+      allow get: if chatParticipant(resource.data)
+        || (isEmailVerified() && request.auth.uid == id.split('_')[0] && !exists(chatPath(id)));
+      allow list: if chatParticipant(resource.data);
+      allow create: if newChat(request.resource.data, id);
+      allow update: if chatMemberAllowed(resource.data)
+        && (chatRead(resource.data, request.resource.data) || chatSend(resource.data, request.resource.data, id));
+
+      match /messages/{mid} {
+        allow read: if chatParticipant(get(chatPath(id)).data);
+        allow create: if validMessage(get(chatPath(id)).data, getAfter(chatPath(id)).data, request.resource.data, mid);
+      }
+    }
+
+    function chatActivity(n, uid) {
+      let c = getAfter(chatPath(n.record)).data;
+      let m = getAfter(messagePath(n.record, n.event)).data;
+      return chatParticipant(c) && uid in c.participants
+        && m.senderId == request.auth.uid && m.sentAt == request.time;
+    }
+
+    function bookingActivity(n, uid) {
+      let b = getAfter(bookingPath(n.record)).data;
+      return uid in [b.customerId, b.lenderId] && (participant(b) ||
+          (n.event == 'confirmed' && commissionConfirmationActivity(n.record))) && (
+        (b.statusTimes.get(n.event, null) == request.time && b.status == n.event)
+        || (n.event in ['collectionCustomer', 'collectionLender', 'returnCustomer', 'returnLender']
+          && b[n.event].confirmedAt == request.time)
+        || settlementEvent(n, b));
+    }
+
+    function commissionConfirmationActivity(id) {
+      let p = getAfter(paymentPath(id, 'commission')).data;
+      return p.status == 'verified' && p.reviewedAt == request.time && paymentRecipient(p);
+    }
+
+    function settlementEvent(n, b) {
+      let d = getAfter(/databases/$(database)/documents/bookings/$(n.record)/financials/settlement).data;
+      return (n.event == 'proposedAt' && isOwner(b.lenderId) && d.proposedAt == request.time)
+        || (n.event == 'respondedAt' && isOwner(b.customerId) && d.respondedAt == request.time)
+        || (n.event == 'settledAt' && isOwner(b.lenderId) && d.settledAt == request.time);
+    }
+
+    function paymentActivity(n, uid) {
+      let p = getAfter(/databases/$(database)/documents/rental_payments/$(n.record)).data;
+      return (n.event == 'submitted' + string(p.attempt) && uid == p.recipientId
+          && isOwner(p.customerId) && p.submittedAt == request.time)
+        || (p.status in ['verified', 'rejected'] && n.event == p.status + string(p.attempt) && uid == p.customerId
+          && paymentRecipient(p) && p.reviewedAt == request.time)
+        || (n.event == 'cashReceived' && uid == p.customerId
+          && paymentRecipient(p) && p.cashReceivedAt == request.time)
+        || (n.event == 'refundRecorded' && uid == p.customerId
+          && paymentRecipient(p) && p.refund.recordedAt == request.time)
+        || (n.event == 'refundConfirmed' && uid == p.recipientId
+          && isOwner(p.customerId) && p.refund.confirmedAt == request.time);
+    }
+
+    function validActivity(n, uid, key) {
+      return n.keys().hasOnly(['actor', 'source', 'record', 'event', 'createdAt'])
+        && n.actor == request.auth.uid && uid != n.actor && n.createdAt == request.time
+        && key == n.source + '_' + n.record + '_' + n.event
+        && ((n.source == 'chat' && chatActivity(n, uid))
+          || (n.source == 'booking' && bookingActivity(n, uid))
+          || (n.source == 'payment' && paymentActivity(n, uid)));
     }
 
     // Deny access to all unimplemented collections by default.

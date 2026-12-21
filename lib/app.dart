@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import 'core/theme/mehru_theme.dart';
 import 'providers/auth_provider.dart';
+import 'providers/inventory_provider.dart';
+import 'providers/rental_provider.dart';
 import 'providers/favourites_provider.dart';
 import 'providers/lender_provider.dart';
 import 'providers/marketplace_provider.dart';
@@ -34,6 +37,8 @@ class MehruApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
+        Provider<InventoryProvider>(create: (_) => InventoryProvider()),
+        Provider<RentalProvider>(create: (_) => RentalProvider()),
         ChangeNotifierProvider<OnboardingProvider>(
           create: (_) {
             if (onboardingProviderOverride != null) {
@@ -44,14 +49,13 @@ class MehruApp extends StatelessWidget {
         ),
         ChangeNotifierProvider<AuthProvider>(
           create: (_) =>
-              authProviderOverride ?? AuthProvider(firebaseReady: firebaseReady),
+              authProviderOverride ??
+              AuthProvider(firebaseReady: firebaseReady),
         ),
         ChangeNotifierProvider<ProfileProvider>(
           create: (_) => ProfileProvider(),
         ),
-        ChangeNotifierProvider<LenderProvider>(
-          create: (_) => LenderProvider(),
-        ),
+        ChangeNotifierProvider<LenderProvider>(create: (_) => LenderProvider()),
         ChangeNotifierProvider<MarketplaceProvider>(
           create: (_) => MarketplaceProvider(),
         ),
@@ -105,9 +109,8 @@ class _MehruRootGateState extends State<_MehruRootGate> {
           onSwitchToRegister: () {
             Navigator.of(navContext).pushReplacement(
               MaterialPageRoute<void>(
-                builder: (_) => RegisterScreen(
-                  onSwitchToLogin: () => _openLogin(context),
-                ),
+                builder: (_) =>
+                    RegisterScreen(onSwitchToLogin: () => _openLogin(context)),
               ),
             );
           },
@@ -146,7 +149,8 @@ class _MehruRootGateState extends State<_MehruRootGate> {
     final onboarding = context.watch<OnboardingProvider>();
     final auth = context.watch<AuthProvider>();
 
-    final isInitializing = !_minSplashElapsed ||
+    final isInitializing =
+        !_minSplashElapsed ||
         !onboarding.isLoaded ||
         auth.flowState == AuthFlowState.initializing;
 

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/mehru_colors.dart';
 import '../../core/theme/mehru_typography.dart';
@@ -15,6 +16,7 @@ import '../../widgets/mehru_status_banner.dart';
 import '../../widgets/outfit_card.dart';
 import '../../widgets/outfit_skeleton_card.dart';
 import 'outfit_preview_screen.dart';
+import '../notifications/notification_screen.dart';
 
 /// Customer Home Screen featuring editorial Pakistani occasionwear discovery,
 /// occasion/category browsing, and Firestore-backed carousels.
@@ -36,7 +38,9 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _loadIfNeeded());
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _loadIfNeeded(force: true),
+    );
   }
 
   Future<void> _loadIfNeeded({bool force = false}) async {
@@ -57,10 +61,8 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
   void _openPreview(Outfit outfit) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => OutfitPreviewScreen(
-          outfitId: outfit.id,
-          initialOutfit: outfit,
-        ),
+        builder: (_) =>
+            OutfitPreviewScreen(outfitId: outfit.id, initialOutfit: outfit),
       ),
     );
   }
@@ -74,12 +76,13 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
     final fullName = userProfile?.fullName.trim().isNotEmpty == true
         ? userProfile!.fullName.trim()
         : (auth.firebaseUser?.displayName?.trim().isNotEmpty == true
-            ? auth.firebaseUser!.displayName!.trim()
-            : 'Member');
+              ? auth.firebaseUser!.displayName!.trim()
+              : 'Member');
     final firstName = fullName.split(RegExp(r'\s+')).first;
     final city = userProfile?.city;
 
-    final hasAnyOutfits = marketplace.recentlyAdded.isNotEmpty ||
+    final hasAnyOutfits =
+        marketplace.recentlyAdded.isNotEmpty ||
         marketplace.recommended.isNotEmpty ||
         marketplace.nearby.isNotEmpty;
 
@@ -117,6 +120,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                             ],
                           ),
                         ),
+                        const NotificationBell(),
                         GestureDetector(
                           onTap: widget.onOpenProfile,
                           child: MehruAvatar(
@@ -190,10 +194,10 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                           ),
                           const SizedBox(height: 10),
                           Text(
-                            'Statement looks.\nWorth repeating.',
+                            'Statement looks worth repeating',
                             style: MehruTypography.displayMedium(
                               color: MehruColors.ivory,
-                            ),
+                            ).copyWith(fontSize: 30),
                           ),
                           const SizedBox(height: 8),
                           Text(
@@ -384,9 +388,8 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                           MehruButton(
                             label: 'Open Explore',
                             variant: MehruButtonVariant.secondary,
-                            onPressed: () => widget.onOpenExplore(
-                              const MarketplaceFilter(),
-                            ),
+                            onPressed: () =>
+                                widget.onOpenExplore(const MarketplaceFilter()),
                           ),
                         ],
                       ),
@@ -421,9 +424,8 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                     eyebrow: 'L O C A L   C O L L E C T I O N',
                     title: 'Nearby in $city',
                     outfits: marketplace.nearby,
-                    onViewAll: () => widget.onOpenExplore(
-                      MarketplaceFilter(city: city),
-                    ),
+                    onViewAll: () =>
+                        widget.onOpenExplore(MarketplaceFilter(city: city)),
                   ),
                 const SliverToBoxAdapter(child: SizedBox(height: 32)),
               ],

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/mehru_colors.dart';
 import '../../core/theme/mehru_typography.dart';
@@ -15,6 +16,7 @@ import '../settings/account_settings_screen.dart';
 import 'edit_profile_screen.dart';
 import 'measurements_screen.dart';
 import '../marketplace/favourites_screen.dart';
+import '../rentals/rental_screens.dart';
 import 'style_questionnaire_screen.dart';
 
 /// Customer Profile screen displaying avatar, name, city, email verification
@@ -61,10 +63,7 @@ class CustomerProfileScreen extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          fullName,
-                          style: MehruTypography.headlineMedium(),
-                        ),
+                        Text(fullName, style: MehruTypography.headlineMedium()),
                         const SizedBox(height: 4),
                         Text(
                           'Customer · $city, Pakistan',
@@ -261,20 +260,22 @@ class CustomerProfileScreen extends StatelessWidget {
                       icon: Icons.favorite_border_rounded,
                       title: 'Saved Outfits',
                       subtitle: 'Your curated occasionwear favourites',
-                        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const FavouritesScreen())),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const FavouritesScreen(),
+                        ),
+                      ),
                     ),
                     const Divider(height: 1),
                     _ProfileMenuRow(
                       icon: Icons.event_note_outlined,
                       title: 'My Rentals',
                       subtitle: 'Track requests, deposits and returns',
-                      onTap: () => _openPlaceholder(
+                      onTap: () => Navigator.push(
                         context,
-                        eyebrow: 'M E H R U  /  B O O K I N G S',
-                        title: 'My Rentals',
-                        description:
-                            'Rental requests, active bookings, and returns will be managed here in Module 6.',
-                        icon: Icons.event_note_outlined,
+                        MaterialPageRoute<void>(
+                          builder: (_) => const RentalsScreen(lender: false),
+                        ),
                       ),
                     ),
                     const Divider(height: 1),
@@ -286,8 +287,7 @@ class CustomerProfileScreen extends StatelessWidget {
                         context,
                         eyebrow: 'M E H R U  /  R E P U T A T I O N',
                         title: 'Reviews & Reputation',
-                        description:
-                            'Verified post-rental reviews and reputation badges will be introduced in Module 11.',
+                        description: 'Verified post-rental reviews and reputation badges will be introduced in Module 11.',
                         icon: Icons.star_outline_rounded,
                       ),
                     ),
@@ -295,10 +295,7 @@ class CustomerProfileScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 20),
-              Text(
-                'A C C O U N T',
-                style: MehruTypography.fieldLabel(),
-              ),
+              Text('A C C O U N T', style: MehruTypography.fieldLabel()),
               const SizedBox(height: 10),
               MehruCard(
                 padding: EdgeInsets.zero,
@@ -385,7 +382,10 @@ class CustomerProfileScreen extends StatelessWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: MehruColors.ivory,
-        title: Text('Mehru Help Centre', style: MehruTypography.headlineMedium()),
+        title: Text(
+          'Mehru Help Centre',
+          style: MehruTypography.headlineMedium(),
+        ),
         content: Text(
           'Need help with your account, a rental, or safety?\n\n'
           'Email our support team at:\n${AppConstants.supportEmail}\n\n'
@@ -410,7 +410,10 @@ class CustomerProfileScreen extends StatelessWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: MehruColors.ivory,
-        title: Text('Log out of Mehru?', style: MehruTypography.headlineMedium()),
+        title: Text(
+          'Log out of Mehru?',
+          style: MehruTypography.headlineMedium(),
+        ),
         content: Text(
           'You can sign back in anytime with your email and password.',
           style: MehruTypography.bodyMedium(),
@@ -445,10 +448,7 @@ class CustomerProfileScreen extends StatelessWidget {
 }
 
 class _TrustChip extends StatelessWidget {
-  const _TrustChip({
-    required this.label,
-    required this.verified,
-  });
+  const _TrustChip({required this.label, required this.verified});
 
   final String label;
   final bool verified;
@@ -516,15 +516,9 @@ class _ProfileMenuRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    title,
-                    style: MehruTypography.titleMedium(color: fg),
-                  ),
+                  Text(title, style: MehruTypography.titleMedium(color: fg)),
                   const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    style: MehruTypography.bodySmall(),
-                  ),
+                  Text(subtitle, style: MehruTypography.bodySmall()),
                 ],
               ),
             ),

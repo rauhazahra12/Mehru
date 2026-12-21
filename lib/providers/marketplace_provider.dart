@@ -1,7 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
+
 import '../core/constants/app_constants.dart';
-import '../core/utils/error_mapper.dart';
+
 import '../models/marketplace_filter.dart';
 import '../models/outfit.dart';
 import '../models/style_preferences.dart';
@@ -13,8 +14,8 @@ class MarketplaceProvider extends ChangeNotifier {
   MarketplaceProvider({
     CatalogueRepository? catalogueRepository,
     LocalStorageService? localStorageService,
-  })  : _repository = catalogueRepository ?? CatalogueRepository(),
-        _localStorage = localStorageService ?? LocalStorageService();
+  }) : _repository = catalogueRepository ?? CatalogueRepository(),
+       _localStorage = localStorageService ?? LocalStorageService();
 
   final CatalogueRepository _repository;
   final LocalStorageService _localStorage;
@@ -56,7 +57,10 @@ class MarketplaceProvider extends ChangeNotifier {
   String? _activeStandardSize;
 
   List<Outfit> get exploreOutfits {
-    final filtered = _repository.applyClientFilters(_rawExploreOutfits, _filter);
+    final filtered = _repository.applyClientFilters(
+      _rawExploreOutfits,
+      _filter,
+    );
     return _repository.sortOutfits(
       filtered,
       _filter.sort,
@@ -134,7 +138,8 @@ class MarketplaceProvider extends ChangeNotifier {
 
       _homeLoadedOnce = true;
     } catch (e) {
-      _homeError = ErrorMapper.mapAuthError(e);
+      debugPrint('Marketplace home: $e');
+      _homeError = 'Could not load the marketplace. Please try again.';
     } finally {
       _isHomeLoading = false;
       notifyListeners();
@@ -163,8 +168,10 @@ class MarketplaceProvider extends ChangeNotifier {
     }
 
     if (uid != null && _filter.searchQuery.trim().isNotEmpty) {
-      _recentSearches =
-          await _localStorage.saveRecentSearch(uid, _filter.searchQuery);
+      _recentSearches = await _localStorage.saveRecentSearch(
+        uid,
+        _filter.searchQuery,
+      );
     }
 
     if (!firebaseReady) {
@@ -192,7 +199,8 @@ class MarketplaceProvider extends ChangeNotifier {
       _lastExploreDoc = page.lastDocument;
       _hasMoreExplore = page.hasMore;
     } catch (e) {
-      _exploreError = ErrorMapper.mapAuthError(e);
+      debugPrint('Marketplace catalogue: $e');
+      _exploreError = 'Could not load outfits. Please try again.';
     } finally {
       _isExploreLoading = false;
       notifyListeners();
@@ -218,13 +226,15 @@ class MarketplaceProvider extends ChangeNotifier {
         pageSize: AppConstants.marketplacePageSize,
       );
       final existingIds = _rawExploreOutfits.map((o) => o.id).toSet();
-      final additions =
-          page.outfits.where((o) => !existingIds.contains(o.id)).toList();
+      final additions = page.outfits
+          .where((o) => !existingIds.contains(o.id))
+          .toList();
       _rawExploreOutfits = [..._rawExploreOutfits, ...additions];
       _lastExploreDoc = page.lastDocument;
       _hasMoreExplore = page.hasMore;
     } catch (e) {
-      _exploreError = ErrorMapper.mapAuthError(e);
+      debugPrint('Marketplace catalogue: $e');
+      _exploreError = 'Could not load outfits. Please try again.';
     } finally {
       _isLoadingMore = false;
       notifyListeners();

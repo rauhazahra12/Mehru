@@ -43,6 +43,12 @@ class Outfit {
     this.includedAccessories = const [],
     this.rentalDurationDays,
     this.pickupSummary,
+    this.additionalDailyRatePkr,
+    this.dailyLateFeePkr,
+    this.cleaningBufferDays,
+    this.cleaningRequirements,
+    this.damagePolicy,
+    this.missingAccessoryPolicy,
     required this.condition,
     required this.rentalPricePkr,
     this.securityDepositPkr = 0,
@@ -73,6 +79,12 @@ class Outfit {
   final List<String> includedAccessories;
   final int? rentalDurationDays;
   final String? pickupSummary;
+  final int? additionalDailyRatePkr;
+  final int? dailyLateFeePkr;
+  final int? cleaningBufferDays;
+  final String? cleaningRequirements;
+  final String? damagePolicy;
+  final String? missingAccessoryPolicy;
   final String condition;
   final int rentalPricePkr;
   final int securityDepositPkr;
@@ -100,7 +112,7 @@ class Outfit {
 
   factory Outfit.fromMap(Map<String, dynamic> data, {required String id}) {
     return Outfit(
-      id: (data['id'] as String?) ?? id,
+      id: id,
       lenderId: (data['lenderId'] as String?) ?? '',
       lenderName: data['lenderName'] as String?,
       title: (data['title'] as String?) ?? '',
@@ -123,6 +135,12 @@ class Outfit {
       includedAccessories: _stringList(data['includedAccessories']),
       rentalDurationDays: (data['rentalDurationDays'] as num?)?.toInt(),
       pickupSummary: data['pickupSummary'] as String?,
+      additionalDailyRatePkr: (data['additionalDailyRatePkr'] as num?)?.toInt(),
+      dailyLateFeePkr: (data['dailyLateFeePkr'] as num?)?.toInt(),
+      cleaningBufferDays: (data['cleaningBufferDays'] as num?)?.toInt(),
+      cleaningRequirements: data['cleaningRequirements'] as String?,
+      damagePolicy: data['damagePolicy'] as String?,
+      missingAccessoryPolicy: data['missingAccessoryPolicy'] as String?,
       condition: (data['condition'] as String?) ?? 'Gently Worn',
       rentalPricePkr: (data['rentalPricePkr'] as num?)?.toInt() ?? 0,
       securityDepositPkr: (data['securityDepositPkr'] as num?)?.toInt() ?? 0,
@@ -153,10 +171,15 @@ class Outfit {
       if (fabricStretch != null) 'fabricStretch': fabricStretch,
       if (fitDescription != null) 'fitDescription': fitDescription,
       if (alterationPolicy != null) 'alterationPolicy': alterationPolicy,
-      if (includedAccessories.isNotEmpty)
-        'includedAccessories': includedAccessories,
-      if (rentalDurationDays != null) 'rentalDurationDays': rentalDurationDays,
+      'includedAccessories': includedAccessories,
+      'rentalDurationDays': rentalDurationDays,
       if (pickupSummary != null) 'pickupSummary': pickupSummary,
+      'additionalDailyRatePkr': additionalDailyRatePkr,
+      'dailyLateFeePkr': dailyLateFeePkr,
+      'cleaningBufferDays': cleaningBufferDays,
+      'cleaningRequirements': cleaningRequirements,
+      'damagePolicy': damagePolicy,
+      'missingAccessoryPolicy': missingAccessoryPolicy,
       'condition': condition,
       'rentalPricePkr': rentalPricePkr,
       'securityDepositPkr': securityDepositPkr,

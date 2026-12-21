@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import '../../core/theme/mehru_colors.dart';
 import '../../core/theme/mehru_typography.dart';
 import '../../models/account_mode.dart';
@@ -8,9 +9,13 @@ import '../../providers/lender_provider.dart';
 import '../../providers/marketplace_provider.dart';
 import '../../providers/profile_provider.dart';
 import '../../providers/favourites_provider.dart';
-import '../common/module_placeholder_screen.dart';
+import '../chats/chat_screens.dart';
+import '../gul/gul_screen.dart';
 import '../lender/lender_registration_screen.dart';
 import '../lender/lender_storefront_screen.dart';
+import '../lender/inventory_screen.dart';
+import '../lender/studio_screen.dart';
+import '../rentals/rental_screens.dart';
 import '../marketplace/customer_home_screen.dart';
 import '../marketplace/explore_screen.dart';
 import '../profile/customer_profile_screen.dart';
@@ -74,9 +79,8 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
         if (!mounted) return;
         Navigator.of(context).push(
           MaterialPageRoute<void>(
-            builder: (_) => const StyleQuestionnaireScreen(
-              isPostRegistration: true,
-            ),
+            builder: (_) =>
+                const StyleQuestionnaireScreen(isPostRegistration: true),
           ),
         );
       });
@@ -87,39 +91,19 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     final profile = auth.userProfile;
-    final isLenderMode = (profile?.lenderEnabled ?? false) &&
+    final isLenderMode =
+        (profile?.lenderEnabled ?? false) &&
         profile?.activeMode == AccountMode.lender;
 
     if (isLenderMode) {
       final lenderPages = <Widget>[
-        const ModulePlaceholderScreen(
-          eyebrow: 'M E H R U  /  L E N D E R   S T U D I O',
-          title: 'Lender Studio',
-          description:
-              'Studio analytics, inventory overview, and Mehr (your Lender AI Agent) will arrive here in Modules 5 & 10.',
-          icon: Icons.dashboard_outlined,
+        StudioScreen(
+          onListings: () => setState(() => _lenderIndex = 1),
+          onRentals: () => setState(() => _lenderIndex = 2),
         ),
-        const ModulePlaceholderScreen(
-          eyebrow: 'M E H R U  /  I N V E N T O R Y',
-          title: 'Listings',
-          description:
-              'Upload real outfit photos, measurements, cleaning buffers, and availability calendars in Module 5.',
-          icon: Icons.checkroom_outlined,
-        ),
-        const ModulePlaceholderScreen(
-          eyebrow: 'M E H R U  /  B O O K I N G S',
-          title: 'Rentals',
-          description:
-              'Manage booking requests, security deposits, and in-person handovers in Modules 6 & 7.',
-          icon: Icons.event_note_outlined,
-        ),
-        const ModulePlaceholderScreen(
-          eyebrow: 'M E H R U  /  I N B O X',
-          title: 'Chats',
-          description:
-              'Real-time messaging with customers about fit and collection will be enabled in Module 8.',
-          icon: Icons.chat_bubble_outline_rounded,
-        ),
+        const InventoryScreen(),
+        const RentalsScreen(lender: true),
+        ChatInboxScreen(key: ValueKey('chats-${auth.firebaseUser?.uid}')),
         const LenderStorefrontScreen(),
       ];
 
@@ -179,20 +163,8 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
         onOpenProfile: () => setState(() => _customerIndex = 4),
       ),
       const ExploreScreen(),
-      const ModulePlaceholderScreen(
-        eyebrow: 'M E H R U   A I  /  S T Y L I S T',
-        title: 'Meet Gul',
-        description:
-            'Gul will use your saved style preferences and measurements to recommend real available outfits in Module 9.',
-        icon: Icons.auto_awesome_outlined,
-      ),
-      const ModulePlaceholderScreen(
-        eyebrow: 'M E H R U  /  M E S S A G E S',
-        title: 'Chats',
-        description:
-            'Message boutiques and outfit owners directly about fit and collection in Module 8.',
-        icon: Icons.chat_bubble_outline_rounded,
-      ),
+      GulScreen(key: ValueKey('gul-${auth.firebaseUser?.uid}')),
+      ChatInboxScreen(key: ValueKey('chats-${auth.firebaseUser?.uid}')),
       const CustomerProfileScreen(),
     ];
 
@@ -261,9 +233,9 @@ class _MehruBottomNav extends StatelessWidget {
         unselectedItemColor: MehruColors.textMuted,
         selectedLabelStyle: MehruTypography.bodySmall(color: MehruColors.wine)
             .copyWith(fontWeight: FontWeight.w600, fontSize: 11),
-        unselectedLabelStyle:
-            MehruTypography.bodySmall(color: MehruColors.textMuted)
-                .copyWith(fontSize: 11),
+        unselectedLabelStyle: MehruTypography.bodySmall(
+          color: MehruColors.textMuted,
+        ).copyWith(fontSize: 11),
         items: items,
       ),
     );

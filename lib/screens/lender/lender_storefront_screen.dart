@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import '../../core/theme/mehru_colors.dart';
 import '../../core/theme/mehru_typography.dart';
 import '../../models/account_mode.dart';
@@ -9,6 +10,7 @@ import '../../widgets/mehru_avatar.dart';
 import '../../widgets/mehru_button.dart';
 import '../../widgets/mehru_card.dart';
 import '../settings/account_settings_screen.dart';
+import '../marketplace/outfit_preview_screen.dart';
 import 'lender_registration_screen.dart';
 
 /// Lender storefront & profile screen displaying public storefront details,
@@ -86,10 +88,7 @@ class LenderStorefrontScreen extends StatelessWidget {
               ),
               if (lender != null) ...[
                 const SizedBox(height: 16),
-                Text(
-                  lender.description,
-                  style: MehruTypography.bodyLarge(),
-                ),
+                Text(lender.description, style: MehruTypography.bodyLarge()),
               ],
               const SizedBox(height: 18),
               // Trust indicators
@@ -156,41 +155,18 @@ class LenderStorefrontScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 20),
-              // Reserved space for future listings, reviews & stats (no fake data)
-              Text(
-                'S T O R E F R O N T   O V E R V I E W',
-                style: MehruTypography.fieldLabel(),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: _EmptyStatCard(
-                      label: 'Active Listings',
-                      value: '${lender?.activeListingsCount ?? 0}',
-                      note: 'Module 5',
+              if (lender != null)
+                MehruButton(
+                  label: 'View public storefront',
+                  variant: MehruButtonVariant.secondary,
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) =>
+                          PublicStorefrontScreen(lenderId: lender.uid),
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _EmptyStatCard(
-                      label: 'Rentals',
-                      value: '${lender?.completedRentalsCount ?? 0}',
-                      note: 'Module 6',
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _EmptyStatCard(
-                      label: 'Reviews',
-                      value: lender?.ratingAverage != null
-                          ? lender!.ratingAverage!.toStringAsFixed(1)
-                          : '—',
-                      note: 'Module 11',
-                    ),
-                  ),
-                ],
-              ),
+                ),
               const SizedBox(height: 22),
               if (lender != null) ...[
                 Text(
@@ -204,7 +180,8 @@ class LenderStorefrontScreen extends StatelessWidget {
                     children: [
                       _PolicyItem(
                         title: 'Cleaning & Preparation',
-                        value: '${lender.cleaningPrepDays} day(s) between rentals',
+                        value:
+                            '${lender.cleaningPrepDays} day(s) between rentals',
                       ),
                       const Divider(height: 22),
                       _PolicyItem(
@@ -266,9 +243,8 @@ class LenderStorefrontScreen extends StatelessWidget {
                 onPressed: () {
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(
-                      builder: (_) => LenderRegistrationScreen(
-                        isEditing: lender != null,
-                      ),
+                      builder: (_) =>
+                          LenderRegistrationScreen(isEditing: lender != null),
                     ),
                   );
                 },
@@ -311,39 +287,6 @@ class _Badge extends StatelessWidget {
   }
 }
 
-class _EmptyStatCard extends StatelessWidget {
-  const _EmptyStatCard({
-    required this.label,
-    required this.value,
-    required this.note,
-  });
-
-  final String label;
-  final String value;
-  final String note;
-
-  @override
-  Widget build(BuildContext context) {
-    return MehruCard(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(value, style: MehruTypography.headlineMedium()),
-          const SizedBox(height: 4),
-          Text(label, style: MehruTypography.bodySmall()),
-          const SizedBox(height: 2),
-          Text(
-            note,
-            style: MehruTypography.bodySmall(color: MehruColors.rose)
-                .copyWith(fontSize: 10),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _PolicyItem extends StatelessWidget {
   const _PolicyItem({required this.title, required this.value});
 
@@ -355,10 +298,7 @@ class _PolicyItem extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          title.toUpperCase(),
-          style: MehruTypography.fieldLabel(),
-        ),
+        Text(title.toUpperCase(), style: MehruTypography.fieldLabel()),
         const SizedBox(height: 4),
         Text(
           value,
