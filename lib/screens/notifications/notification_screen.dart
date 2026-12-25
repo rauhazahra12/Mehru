@@ -1,8 +1,10 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_auth/firebase_auth.dart' show FirebaseAuth;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
 
+import '../../providers/auth_provider.dart';
 import '../../repositories/activity_repository.dart';
 import '../../repositories/payment_repository.dart';
 import '../../widgets/rental_ui.dart';
@@ -14,7 +16,7 @@ class NotificationBell extends StatelessWidget {
   const NotificationBell({super.key});
   @override
   Widget build(BuildContext context) {
-    final user = FirebaseAuth.instance.currentUser;
+    final user = context.watch<AuthProvider>().firebaseUser;
     if (user?.emailVerified != true) return const SizedBox.shrink();
     return _NotificationBellContent(key: ValueKey(user!.uid));
   }
@@ -83,8 +85,9 @@ class _NotificationScreenState extends State<NotificationScreen> {
     try {
       await _repository.markAllRead();
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         showMessage(context, 'Could not mark notifications as read.');
+      }
     }
   }
 
@@ -100,12 +103,14 @@ class _NotificationScreenState extends State<NotificationScreen> {
     }
     final eventName = event['event'] as String;
     if (source == 'payment' &&
-        record.endsWith('_commission') &&
-        (eventName.startsWith('submitted') || eventName == 'refundConfirmed')) {
+        (record.endsWith('_commission') || record.endsWith('_central')) &&
+        (eventName.startsWith('submitted') ||
+            eventName == 'refundConfirmed' ||
+            eventName == 'payoutResponse')) {
       await Navigator.push(
         context,
         MaterialPageRoute<void>(
-          builder: (_) => CommissionVerificationScreen(paymentId: record),
+          builder: (_) => PaymentVerificationScreen(paymentId: record),
         ),
       );
       return;
@@ -136,16 +141,24 @@ class _NotificationScreenState extends State<NotificationScreen> {
   String _label(ActivityData data) {
     final event = data['event'] as String;
     if (data['source'] == 'chat') return 'New message';
-    if (event.startsWith('submitted'))
+    if (event.startsWith('submitted')) {
       return 'Payment submitted for verification';
-    if (data['source'] == 'payment' && event.startsWith('verified'))
+    }
+    if (data['source'] == 'payment' && event.startsWith('verified')) {
       return 'Payment verified';
-    if (data['source'] == 'payment' && event.startsWith('rejected'))
+    }
+    if (data['source'] == 'payment' && event.startsWith('rejected')) {
       return 'Payment rejected';
+    }
     return switch (event) {
-      'requested' => 'New rental request',
-      'awaitingPayment' => 'Rental request accepted',
-      'rejected' => 'Rental request declined',
+      'requested' => 'Deal awaiting your confirmation',
+      'awaitingPayment' => 'Deal approved • payment required',
+      'rejected' => 'Deal rejected',
+      'changesRequested' => 'Lender requested changes to the deal',
+      'payoutSent' => 'Lender payout recorded',
+      'payoutResponse' => 'Lender responded to payout',
+      'depositSettled' => 'Deposit refund and settlement recorded',
+      'outstandingSettled' => 'Outstanding settlement recorded',
       'confirmed' => 'Booking confirmed',
       'cancelled' => 'Booking cancelled',
       'expired' => 'Reservation expired',
@@ -190,13 +203,13 @@ class _NotificationScreenState extends State<NotificationScreen> {
               return const SizedBox.shrink();
             }
             return ListTile(
-              title: const Text('Commission verification'),
+              title: const Text('Payment verification & transfers'),
               leading: const Icon(Icons.fact_check_outlined),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => Navigator.push(
                 context,
                 MaterialPageRoute<void>(
-                  builder: (_) => const CommissionVerificationScreen(),
+                  builder: (_) => const PaymentVerificationScreen(),
                 ),
               ),
             );
@@ -209,18 +222,21 @@ class _NotificationScreenState extends State<NotificationScreen> {
                 StreamBuilder<QuerySnapshot<ActivityData>>(
                   stream: _inbox,
                   builder: (context, snapshot) {
-                    if (snapshot.hasError)
+                    if (snapshot.hasError) {
                       return Center(
                         child: LoadFailure(
                           'Could not load notifications.',
                           () => setState(() => _inbox = _repository.watch()),
                         ),
                       );
-                    if (!snapshot.hasData)
+                    }
+                    if (!snapshot.hasData) {
                       return const Center(child: CircularProgressIndicator());
+                    }
                     final rows = snapshot.data!.docs;
-                    if (rows.isEmpty)
+                    if (rows.isEmpty) {
                       return const Center(child: Text('You’re all caught up.'));
+                    }
                     return ListView.separated(
                       itemCount: rows.length,
                       separatorBuilder: (_, _) => const Divider(height: 1),

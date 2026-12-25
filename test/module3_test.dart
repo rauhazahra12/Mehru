@@ -1,3 +1,5 @@
+import 'package:cloud_firestore/cloud_firestore.dart' show FirebaseFirestore;
+import 'package:firebase_auth/firebase_auth.dart' show FirebaseAuth, User;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -7,17 +9,23 @@ import 'package:mehru/models/outfit.dart';
 import 'package:mehru/models/style_preferences.dart';
 import 'package:mehru/models/user_profile.dart';
 import 'package:mehru/providers/auth_provider.dart';
+import 'package:mehru/providers/favourites_provider.dart';
 import 'package:mehru/providers/lender_provider.dart';
 import 'package:mehru/providers/marketplace_provider.dart';
 import 'package:mehru/providers/profile_provider.dart';
+import 'package:mehru/repositories/auth_repository.dart';
 import 'package:mehru/repositories/catalogue_repository.dart';
 import 'package:mehru/screens/navigation/main_navigation_shell.dart';
+import 'package:mehru/screens/marketplace/customer_home_screen.dart';
+import 'package:mehru/screens/marketplace/filter_bottom_sheet.dart';
 import 'package:mehru/services/catalogue_service.dart';
 import 'package:mehru/widgets/outfit_skeleton_card.dart';
+import 'package:mehru/widgets/outfit_card.dart';
 import 'package:provider/provider.dart';
 
 class _FakeAuthProvider extends AuthProvider {
-  _FakeAuthProvider(this._profile) : super(firebaseReady: false);
+  _FakeAuthProvider(this._profile, {bool ready = false})
+    : super(firebaseReady: ready, authRepository: _OfflineAuthRepository());
 
   final UserProfile _profile;
 
@@ -25,8 +33,15 @@ class _FakeAuthProvider extends AuthProvider {
   UserProfile? get userProfile => _profile;
 }
 
+class _OfflineAuthRepository extends AuthRepository {
+  @override
+  Stream<User?> get authStateChanges => const Stream.empty();
+}
+
 class _StubCatalogueService extends CatalogueService {
-  _StubCatalogueService();
+  _StubCatalogueService([this.outfits = const []]);
+
+  final List<Outfit> outfits;
 
   @override
   Future<OutfitPageResult> fetchPublishedOutfitsPage({
@@ -34,13 +49,24 @@ class _StubCatalogueService extends CatalogueService {
     dynamic startAfter,
     int pageSize = 16,
   }) async {
-    return const OutfitPageResult(
-      outfits: [],
+    return OutfitPageResult(
+      outfits: outfits,
       lastDocument: null,
       hasMore: false,
     );
   }
 }
+
+class _HomeMarketplaceProvider extends MarketplaceProvider {
+  _HomeMarketplaceProvider(this.recentlyAdded);
+
+  @override
+  final List<Outfit> recentlyAdded;
+}
+
+class _UnusedAuth extends Fake implements FirebaseAuth {}
+
+class _UnusedFirestore extends Fake implements FirebaseFirestore {}
 
 Outfit _sampleOutfit({
   required String id,
@@ -224,6 +250,115 @@ void main() {
   });
 
   group('Customer Home & Explore UI states and navigation', () {
+    testWidgets('Dupatta selection filters Explore results on a narrow phone', (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final auth = _FakeAuthProvider(const UserProfile(
+        uid: 'customer',
+        fullName: 'Areeba Khan',
+        email: 'areeba@example.com',
+        profileCompleted: true,
+        lenderEnabled: false,
+        activeMode: AccountMode.customer,
+      ), ready: true);
+      await tester.pumpWidget(MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AuthProvider>.value(value: auth),
+          ChangeNotifierProvider<ProfileProvider>(create: (_) => ProfileProvider()),
+          ChangeNotifierProvider<LenderProvider>(create: (_) => LenderProvider()),
+          ChangeNotifierProvider<FavouritesProvider>(
+            create: (_) => FavouritesProvider(firestore: _UnusedFirestore(), auth: _UnusedAuth()),
+          ),
+          ChangeNotifierProvider<MarketplaceProvider>(
+            create: (_) => MarketplaceProvider(
+              catalogueRepository: CatalogueRepository(
+                catalogueService: _StubCatalogueService([
+                  _sampleOutfit(id: 'dupatta', title: 'Orange Organza Dupatta', category: 'Dupatta'),
+                  _sampleOutfit(id: 'lehenga', title: 'Dusty Rose Lehenga'),
+                ]),
+              ),
+            ),
+          ),
+        ],
+        child: const MaterialApp(home: MainNavigationShell()),
+      ));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Explore'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Filters'));
+      await tester.pumpAndSettle();
+      final sheet = find.byType(FilterBottomSheet);
+      final dupatta = find.descendant(
+        of: sheet,
+        matching: find.widgetWithText(ChoiceChip, 'Dupatta'),
+      );
+      await tester.scrollUntilVisible(
+        dupatta,
+        140,
+        scrollable: find.descendant(of: sheet, matching: find.byType(Scrollable)),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(dupatta);
+      await tester.tap(find.text('Apply Filters'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Orange Organza Dupatta'), findsOneWidget);
+      expect(find.text('Dusty Rose Lehenga'), findsNothing);
+    });
+
+    testWidgets('renders recent listings as individual saveable cards', (tester) async {
+      tester.view.physicalSize = const Size(960, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final auth = _FakeAuthProvider(const UserProfile(
+        uid: 'customer',
+        fullName: 'Areeba Khan',
+        email: 'areeba@example.com',
+        profileCompleted: true,
+        lenderEnabled: false,
+        activeMode: AccountMode.customer,
+      ));
+      const titles = [
+        'Orange Organza Dupatta',
+        'Crimson Embroidered Frock',
+        'Emerald Silk Gharara',
+        'Dusty Rose Lehenga',
+      ];
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<AuthProvider>.value(value: auth),
+            ChangeNotifierProvider<ProfileProvider>(create: (_) => ProfileProvider()),
+            ChangeNotifierProvider<FavouritesProvider>(
+              create: (_) => FavouritesProvider(
+                firestore: _UnusedFirestore(),
+                auth: _UnusedAuth(),
+              ),
+            ),
+            ChangeNotifierProvider<MarketplaceProvider>(
+              create: (_) => _HomeMarketplaceProvider([
+                for (final title in titles) _sampleOutfit(id: title, title: title),
+              ]),
+            ),
+          ],
+          child: MaterialApp(
+            home: CustomerHomeScreen(onOpenExplore: (_) {}, onOpenProfile: () {}),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(OutfitCard), findsNWidgets(4));
+      expect(find.byIcon(Icons.favorite_border), findsNWidgets(4));
+      for (final title in titles) {
+        expect(find.text(title), findsOneWidget);
+      }
+    });
+
     testWidgets('shows empty marketplace state and navigates Home -> Explore',
         (tester) async {
       final auth = _FakeAuthProvider(
@@ -262,25 +397,28 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Home greeting & empty state (scroll to verify below-the-fold card)
+      // Home greeting and empty marketplace state.
       expect(find.text('Hello, Areeba'), findsOneWidget);
+      await tester.tap(find.byTooltip('Chat with Gul'));
+      await tester.pumpAndSettle();
+      expect(find.text('Meet Gul'), findsOneWidget);
+      await tester.tap(find.text('Home'));
+      await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
-        find.text('The atelier is preparing its first edit'),
+        find.text('No outfits available yet.'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(
-        find.text('The atelier is preparing its first edit'),
-        findsOneWidget,
-      );
+      expect(find.text('No outfits available yet.'), findsOneWidget);
 
       // Scroll back up to tap Mehndi occasion chip -> opens Explore with Mehndi filter active
+      final mehndiChip = find.widgetWithText(ActionChip, 'Mehndi');
       await tester.scrollUntilVisible(
-        find.text('Mehndi'),
+        mehndiChip,
         -200,
         scrollable: find.byType(Scrollable).first,
       );
-      await tester.tap(find.text('Mehndi'));
+      await tester.tap(mehndiChip);
       await tester.pumpAndSettle();
 
       expect(find.text('Explore'), findsNWidgets(2)); // Header + BottomNav

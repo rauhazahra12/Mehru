@@ -60,11 +60,6 @@ class MehruLegalSheet extends StatelessWidget {
                 ),
                 const SizedBox(height: 18),
                 Text(
-                  'M E H R U / L E G A L',
-                  style: MehruTypography.eyebrow(),
-                ),
-                const SizedBox(height: 6),
-                Text(
                   title,
                   style: MehruTypography.headlineMedium(),
                 ),

@@ -26,7 +26,6 @@ class EmailVerificationScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const MehruHeader(
-                eyebrow: 'M E H R U  /  V E R I F I C A T I O N',
                 title: 'Verify your email.',
                 subtitle:
                     'Email verification confirms access to your inbox and unlocks Mehru trust features.',

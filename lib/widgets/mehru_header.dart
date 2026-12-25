@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../core/theme/mehru_colors.dart';
 import '../core/theme/mehru_typography.dart';
 
@@ -6,14 +7,14 @@ import '../core/theme/mehru_typography.dart';
 class MehruHeader extends StatelessWidget {
   const MehruHeader({
     super.key,
-    required this.eyebrow,
+    this.eyebrow,
     required this.title,
     this.subtitle,
     this.showBackButton = false,
     this.onBack,
   });
 
-  final String eyebrow;
+  final String? eyebrow;
   final String title;
   final String? subtitle;
   final bool showBackButton;
@@ -38,21 +39,14 @@ class MehruHeader extends StatelessWidget {
           ),
           const SizedBox(height: 8),
         ],
-        Text(
-          eyebrow.toUpperCase(),
-          style: MehruTypography.eyebrow(),
-        ),
-        const SizedBox(height: 10),
-        Text(
-          title,
-          style: MehruTypography.displayMedium(),
-        ),
+        if (eyebrow case final label?) ...[
+          Text(label.toUpperCase(), style: MehruTypography.eyebrow()),
+          const SizedBox(height: 10),
+        ],
+        Text(title, style: MehruTypography.displayMedium()),
         if (subtitle != null) ...[
           const SizedBox(height: 8),
-          Text(
-            subtitle!,
-            style: MehruTypography.bodyLarge(),
-          ),
+          Text(subtitle!, style: MehruTypography.bodyLarge()),
         ],
       ],
     );

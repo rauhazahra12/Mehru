@@ -27,8 +27,9 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   GoogleFonts.config.allowRuntimeFetching = false;
 
-  testWidgets('Splash transitions to Onboarding on first launch',
-      (WidgetTester tester) async {
+  testWidgets('Splash transitions to Onboarding on first launch', (
+    WidgetTester tester,
+  ) async {
     final storage = _InMemoryLocalStorage();
     final onboarding = OnboardingProvider(storageService: storage);
     await onboarding.load();
@@ -49,8 +50,9 @@ void main() {
     // Initial splash frame.
     expect(find.text('Mehru'), findsOneWidget);
 
-    // Wait past minimum splash delay.
-    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(milliseconds: 1800));
+    expect(find.text('Mehru'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 200));
     await tester.pumpAndSettle();
 
     expect(find.text('Dress for the\noccasion.'), findsOneWidget);
@@ -74,42 +76,46 @@ void main() {
     expect(find.text('Sign In'), findsOneWidget);
   });
 
-  testWidgets('Registration screen validates terms acceptance and opens legal sheet',
-      (WidgetTester tester) async {
-    final storage = _InMemoryLocalStorage().._onboardingDone = true;
-    final onboarding = OnboardingProvider(storageService: storage);
-    await onboarding.load();
+  testWidgets(
+    'Registration screen validates terms acceptance and opens legal sheet',
+    (WidgetTester tester) async {
+      final storage = _InMemoryLocalStorage().._onboardingDone = true;
+      final onboarding = OnboardingProvider(storageService: storage);
+      await onboarding.load();
 
-    final auth = AuthProvider(
-      firebaseReady: false,
-      localStorageService: storage,
-    );
-
-    await tester.pumpWidget(
-      MehruApp(
+      final auth = AuthProvider(
         firebaseReady: false,
-        onboardingProviderOverride: onboarding,
-        authProviderOverride: auth,
-      ),
-    );
+        localStorageService: storage,
+      );
 
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        MehruApp(
+          firebaseReady: false,
+          onboardingProviderOverride: onboarding,
+          authProviderOverride: auth,
+        ),
+      );
 
-    await tester.tap(find.text('Create Account'));
-    await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
 
-    expect(find.text('Make an entrance.'), findsOneWidget);
+      await tester.tap(find.text('Create Account'));
+      await tester.pumpAndSettle();
 
-    // Submit empty form -> shows validation + terms error.
-    await tester.ensureVisible(find.text('Create my account'));
-    await tester.tap(find.text('Create my account'));
-    await tester.pumpAndSettle();
+      expect(find.text('Make an entrance.'), findsOneWidget);
 
-    expect(find.text('Please enter your full name.'), findsOneWidget);
-    expect(
-      find.text('You must accept the Terms of Service and Privacy Policy to continue.'),
-      findsOneWidget,
-    );
-  });
+      // Submit empty form -> shows validation + terms error.
+      await tester.ensureVisible(find.text('Create my account'));
+      await tester.tap(find.text('Create my account'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Please enter your full name.'), findsOneWidget);
+      expect(
+        find.text(
+          'You must accept the Terms of Service and Privacy Policy to continue.',
+        ),
+        findsOneWidget,
+      );
+    },
+  );
 }

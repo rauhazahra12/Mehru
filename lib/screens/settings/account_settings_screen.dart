@@ -1,5 +1,8 @@
+import '../support/help_centre_screen.dart';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import '../../core/theme/mehru_colors.dart';
 import '../../core/theme/mehru_typography.dart';
 import '../../providers/auth_provider.dart';
@@ -10,6 +13,7 @@ import '../../widgets/mehru_header.dart';
 import '../../widgets/mehru_legal_sheet.dart';
 import '../profile/edit_profile_screen.dart';
 import '../profile/measurements_screen.dart';
+import '../profile/payment_account_screen.dart';
 import '../profile/style_questionnaire_screen.dart';
 import 'change_password_screen.dart';
 
@@ -33,7 +37,6 @@ class AccountSettingsScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const MehruHeader(
-                eyebrow: 'M E H R U  /  S E T T I N G S',
                 title: 'Account settings.',
                 showBackButton: true,
               ),
@@ -68,6 +71,19 @@ class AccountSettingsScreen extends StatelessWidget {
                         ),
                       ),
                     ),
+                    if (uid != null) ...[
+                      const Divider(height: 1),
+                      _SettingsRow(
+                        icon: Icons.account_balance_wallet_outlined,
+                        title: 'Private payment account',
+                        subtitle: 'Your registered payment platform and number',
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => PaymentAccountScreen(uid: uid),
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -164,7 +180,7 @@ class AccountSettingsScreen extends StatelessWidget {
                     const Divider(height: 1),
                     _SettingsRow(
                       icon: Icons.description_outlined,
-                      title: 'Terms of Service',
+                      title: 'Terms and Conditions',
                       subtitle: 'Read Mehru platform terms',
                       onTap: () => MehruLegalSheet.show(
                         context,
@@ -179,6 +195,24 @@ class AccountSettingsScreen extends StatelessWidget {
                       onTap: () => MehruLegalSheet.show(
                         context,
                         LegalDocumentType.privacy,
+                      ),
+                    ),
+                    const Divider(height: 1),
+                    _SettingsRow(
+                      icon: Icons.shield_outlined,
+                      title: 'Rental safety',
+                      subtitle: 'Checkout, handover and reporting',
+                      onTap: () =>
+                          openSafetyPage(context, const RentalSafetyScreen()),
+                    ),
+                    const Divider(height: 1),
+                    _SettingsRow(
+                      icon: Icons.block_outlined,
+                      title: 'Blocked accounts',
+                      subtitle: 'Manage blocked accounts',
+                      onTap: () => openSafetyPage(
+                        context,
+                        const BlockedAccountsScreen(),
                       ),
                     ),
                     const Divider(height: 1),

@@ -1,7 +1,8 @@
+import 'payment_account_screen.dart';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../core/constants/app_constants.dart';
 import '../../core/theme/mehru_colors.dart';
 import '../../core/theme/mehru_typography.dart';
 import '../../models/account_mode.dart';
@@ -10,7 +11,8 @@ import '../../providers/lender_provider.dart';
 import '../../providers/profile_provider.dart';
 import '../../widgets/mehru_avatar.dart';
 import '../../widgets/mehru_card.dart';
-import '../common/module_placeholder_screen.dart';
+import '../support/help_centre_screen.dart';
+import '../support/my_reputation_screen.dart';
 import '../lender/lender_registration_screen.dart';
 import '../settings/account_settings_screen.dart';
 import 'edit_profile_screen.dart';
@@ -46,10 +48,7 @@ class CustomerProfileScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'M E H R U  /  Y O U R   A C C O U N T',
-                style: MehruTypography.eyebrow(),
-              ),
+              Text('Profile', style: MehruTypography.headlineMedium()),
               const SizedBox(height: 16),
               Row(
                 children: [
@@ -107,10 +106,12 @@ class CustomerProfileScreen extends StatelessWidget {
                               : MehruColors.warning,
                         ),
                         const SizedBox(width: 8),
-                        Text(
-                          'M E H R U   T R U S T   P R O F I L E',
-                          style: MehruTypography.eyebrow(
-                            color: MehruColors.wine,
+                        Expanded(
+                          child: Text(
+                            'Trust profile',
+                            style: MehruTypography.eyebrow(
+                              color: MehruColors.wine,
+                            ),
                           ),
                         ),
                       ],
@@ -270,7 +271,7 @@ class CustomerProfileScreen extends StatelessWidget {
                     _ProfileMenuRow(
                       icon: Icons.event_note_outlined,
                       title: 'My Rentals',
-                      subtitle: 'Track requests, deposits and returns',
+                      subtitle: 'Track requests, payments and returns',
                       onTap: () => Navigator.push(
                         context,
                         MaterialPageRoute<void>(
@@ -282,14 +283,13 @@ class CustomerProfileScreen extends StatelessWidget {
                     _ProfileMenuRow(
                       icon: Icons.star_outline_rounded,
                       title: 'Reviews and Reputation',
-                      subtitle: 'Two-way rental feedback and trust score',
-                      onTap: () => _openPlaceholder(
-                        context,
-                        eyebrow: 'M E H R U  /  R E P U T A T I O N',
-                        title: 'Reviews & Reputation',
-                        description: 'Verified post-rental reviews and reputation badges will be introduced in Module 11.',
-                        icon: Icons.star_outline_rounded,
-                      ),
+                      subtitle: 'Verified rental reviews and return history',
+                      onTap: user == null || !emailVerified
+                          ? null
+                          : () => openSafetyPage(
+                              context,
+                              MyReputationScreen(uid: user.uid, lender: false),
+                            ),
                     ),
                   ],
                 ),
@@ -301,6 +301,20 @@ class CustomerProfileScreen extends StatelessWidget {
                 padding: EdgeInsets.zero,
                 child: Column(
                   children: [
+                    _ProfileMenuRow(
+                      icon: Icons.account_balance_wallet_outlined,
+                      title: 'Private payment account',
+                      subtitle: 'Manage your saved payment platform and number',
+                      onTap: user == null
+                          ? null
+                          : () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    PaymentAccountScreen(uid: user.uid),
+                              ),
+                            ),
+                    ),
+                    const Divider(height: 1),
                     _ProfileMenuRow(
                       icon: Icons.settings_outlined,
                       title: 'Account Settings',
@@ -315,8 +329,9 @@ class CustomerProfileScreen extends StatelessWidget {
                     _ProfileMenuRow(
                       icon: Icons.help_outline_rounded,
                       title: 'Help Centre',
-                      subtitle: 'Email support at ${AppConstants.supportEmail}',
-                      onTap: () => _showHelpDialog(context),
+                      subtitle: 'Rental FAQs, support and safety',
+                      onTap: () =>
+                          openSafetyPage(context, const HelpCentreScreen()),
                     ),
                     const Divider(height: 1),
                     _ProfileMenuRow(
@@ -355,54 +370,6 @@ class CustomerProfileScreen extends StatelessWidget {
     if (switched && uid != null && context.mounted) {
       context.read<LenderProvider>().loadLenderData(uid);
     }
-  }
-
-  void _openPlaceholder(
-    BuildContext context, {
-    required String eyebrow,
-    required String title,
-    required String description,
-    required IconData icon,
-  }) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ModulePlaceholderScreen(
-          eyebrow: eyebrow,
-          title: title,
-          description: description,
-          icon: icon,
-          showBackButton: true,
-        ),
-      ),
-    );
-  }
-
-  void _showHelpDialog(BuildContext context) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: MehruColors.ivory,
-        title: Text(
-          'Mehru Help Centre',
-          style: MehruTypography.headlineMedium(),
-        ),
-        content: Text(
-          'Need help with your account, a rental, or safety?\n\n'
-          'Email our support team at:\n${AppConstants.supportEmail}\n\n'
-          'The full in-app Help Centre & reporting tools will be available in Module 11.',
-          style: MehruTypography.bodyMedium(),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(
-              'Close',
-              style: MehruTypography.button(color: MehruColors.wine),
-            ),
-          ),
-        ],
-      ),
-    );
   }
 
   Future<void> _confirmLogout(BuildContext context) async {
@@ -494,7 +461,7 @@ class _ProfileMenuRow extends StatelessWidget {
   final IconData icon;
   final String title;
   final String subtitle;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final bool isDestructive;
 
   @override

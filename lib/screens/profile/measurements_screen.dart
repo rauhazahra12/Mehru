@@ -211,7 +211,6 @@ class _MeasurementsScreenState extends State<MeasurementsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 MehruHeader(
-                  eyebrow: 'M E H R U  /  P R I V A T E   F I T',
                   title: 'My measurements.',
                   subtitle:
                       'All fields are optional and kept private for fit compatibility and Gul styling.',

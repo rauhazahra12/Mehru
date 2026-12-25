@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+
 import '../core/constants/app_constants.dart';
 import '../models/account_mode.dart';
 import '../models/lender_profile.dart';
@@ -44,12 +45,27 @@ class FirestoreService {
     return UserProfile.fromFirestore(snapshot);
   }
 
-  Future<void> createUserProfile(UserProfile profile) async {
-    await _userDoc(profile.uid).set(
-      profile.toCreateMap(),
-      SetOptions(merge: false),
-    );
+  Future<void> createUserProfile(
+    UserProfile profile, {
+    ({String platform, String number})? paymentAccount,
+  }) => _userDoc(profile.uid).set({
+    ...profile.toCreateMap(),
+    if (paymentAccount != null)
+      'paymentAccount': {
+        'platform': paymentAccount.platform,
+        'number': paymentAccount.number,
+      },
+  });
+
+  Future<Map<String, String>?> getPaymentAccount(String uid) async {
+    final value = (await _userDoc(uid).get()).data()?['paymentAccount'];
+    return value is Map ? Map<String, String>.from(value) : null;
   }
+
+  Future<void> savePaymentAccount(String uid, String platform, String number) =>
+      _userDoc(uid).update({
+        'paymentAccount': {'platform': platform, 'number': number},
+      });
 
   /// Updates the user's personal profile fields and marks `profileCompleted = true`.
   Future<void> completeUserProfile({
@@ -109,10 +125,8 @@ class FirestoreService {
     String uid,
     StylePreferences preferences,
   ) async {
-    await _stylePreferencesDoc(uid).set(
-      preferences.toFirestoreMap(),
-      SetOptions(merge: true),
-    );
+    await _stylePreferencesDoc(uid)
+        .set(preferences.toFirestoreMap(), SetOptions(merge: true));
   }
 
   Future<void> deleteStylePreferences(String uid) async {
@@ -131,10 +145,8 @@ class FirestoreService {
     String uid,
     UserMeasurements measurements,
   ) async {
-    await _measurementsDoc(uid).set(
-      measurements.toFirestoreMap(),
-      SetOptions(merge: true),
-    );
+    await _measurementsDoc(uid)
+        .set(measurements.toFirestoreMap(), SetOptions(merge: true));
   }
 
   Future<void> deleteMeasurements(String uid) async {
@@ -161,10 +173,7 @@ class FirestoreService {
   }) async {
     final batch = _db.batch();
     batch.set(_lenderDoc(profile.uid), profile.toCreateMap());
-    batch.set(
-      _lenderPrivateDoc(profile.uid),
-      privateContact.toFirestoreMap(),
-    );
+    batch.set(_lenderPrivateDoc(profile.uid), privateContact.toFirestoreMap());
     batch.update(_userDoc(profile.uid), {
       'lenderEnabled': true,
       'activeMode': AccountMode.lender.value,

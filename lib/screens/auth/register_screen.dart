@@ -1,6 +1,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import '../../core/theme/mehru_colors.dart';
 import '../../core/theme/mehru_typography.dart';
 import '../../core/utils/validators.dart';
@@ -14,10 +15,7 @@ import '../../widgets/mehru_text_field.dart';
 /// Registration screen: Full Name, Email, Password, Confirm Password,
 /// and mandatory acceptance of Terms of Service & Privacy Policy.
 class RegisterScreen extends StatefulWidget {
-  const RegisterScreen({
-    super.key,
-    required this.onSwitchToLogin,
-  });
+  const RegisterScreen({super.key, required this.onSwitchToLogin});
 
   final VoidCallback onSwitchToLogin;
 
@@ -31,6 +29,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
+  final _paymentPlatform = TextEditingController();
+  final _paymentNumber = TextEditingController();
 
   bool _acceptedTerms = false;
   bool _showTermsError = false;
@@ -41,6 +41,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
     _emailController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
+    _paymentPlatform.dispose();
+    _paymentNumber.dispose();
     super.dispose();
   }
 
@@ -58,6 +60,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
       fullName: _nameController.text.trim(),
       email: _emailController.text.trim(),
       password: _passwordController.text,
+      paymentPlatform: _paymentPlatform.text.trim(),
+      paymentNumber: Validators.normalizePakistaniPhone(_paymentNumber.text),
     );
 
     if (success && mounted) {
@@ -82,10 +86,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 MehruHeader(
-                  eyebrow: 'M E H R U  /  J O I N   T H E   A T E L I E R',
                   title: 'Make an entrance.',
-                  subtitle:
-                      'Create your Mehru account to rent or lend Pakistani occasionwear.',
+                  subtitle: 'Create your Mehru account to rent or lend Pakistani occasionwear.',
                   showBackButton: true,
                   onBack: () {
                     auth.clearMessages();
@@ -109,6 +111,23 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   textCapitalization: TextCapitalization.words,
                   textInputAction: TextInputAction.next,
                   autofillHints: const [AutofillHints.name],
+                  enabled: !auth.isLoading,
+                ),
+                const SizedBox(height: 18),
+                MehruTextField(
+                  label: 'Payment platform',
+                  hintText: 'Easypaisa, JazzCash, NayaPay or SadaPay',
+                  controller: _paymentPlatform,
+                  validator: (value) =>
+                      Validators.validatePaymentPlatform(value),
+                  enabled: !auth.isLoading,
+                ),
+                const SizedBox(height: 12),
+                MehruTextField(
+                  label: 'Payment account mobile number',
+                  controller: _paymentNumber,
+                  keyboardType: TextInputType.phone,
+                  validator: Validators.validatePakistaniPhone,
                   enabled: !auth.isLoading,
                 ),
                 const SizedBox(height: 18),
@@ -179,32 +198,34 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             const TextSpan(text: 'I agree to the '),
                             TextSpan(
                               text: 'Terms of Service',
-                              style: MehruTypography.bodySmall(
-                                color: MehruColors.wine,
-                              ).copyWith(
-                                fontWeight: FontWeight.w600,
-                                decoration: TextDecoration.underline,
-                              ),
+                              style:
+                                  MehruTypography.bodySmall(
+                                    color: MehruColors.wine,
+                                  ).copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    decoration: TextDecoration.underline,
+                                  ),
                               recognizer: TapGestureRecognizer()
                                 ..onTap = () => MehruLegalSheet.show(
-                                      context,
-                                      LegalDocumentType.terms,
-                                    ),
+                                  context,
+                                  LegalDocumentType.terms,
+                                ),
                             ),
                             const TextSpan(text: ' and '),
                             TextSpan(
                               text: 'Privacy Policy',
-                              style: MehruTypography.bodySmall(
-                                color: MehruColors.wine,
-                              ).copyWith(
-                                fontWeight: FontWeight.w600,
-                                decoration: TextDecoration.underline,
-                              ),
+                              style:
+                                  MehruTypography.bodySmall(
+                                    color: MehruColors.wine,
+                                  ).copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    decoration: TextDecoration.underline,
+                                  ),
                               recognizer: TapGestureRecognizer()
                                 ..onTap = () => MehruLegalSheet.show(
-                                      context,
-                                      LegalDocumentType.privacy,
-                                    ),
+                                  context,
+                                  LegalDocumentType.privacy,
+                                ),
                             ),
                             const TextSpan(text: '.'),
                           ],
@@ -237,7 +258,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           },
                     child: Text(
                       'Already a member? Sign in',
-                      style: MehruTypography.bodyMedium(color: MehruColors.wine),
+                      style: MehruTypography.bodyMedium(
+                        color: MehruColors.wine,
+                      ),
                     ),
                   ),
                 ),

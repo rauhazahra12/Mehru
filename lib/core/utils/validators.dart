@@ -1,5 +1,12 @@
 /// Input validation and Pakistani phone normalization utilities.
 class Validators {
+  static String? validatePaymentPlatform(String? input) {
+    final value = input?.trim() ?? '';
+    return RegExp(r'^[A-Za-z][A-Za-z0-9 .-]{1,39}$').hasMatch(value)
+        ? null
+        : 'Enter the payment platform name.';
+  }
+
   Validators._();
 
   static final RegExp _emailRegex = RegExp(
@@ -12,9 +19,7 @@ class Validators {
   /// - 923XXXXXXXXX (12 digits)
   /// - 00923XXXXXXXXX (14 digits)
   /// Allows spaces or hyphens during input.
-  static final RegExp _pkPhoneRegex = RegExp(
-    r'^(?:\+92|0092|92|0)?3[0-9]{9}$',
-  );
+  static final RegExp _pkPhoneRegex = RegExp(r'^(?:\+92|0092|92|0)?3[0-9]{9}$');
 
   static String? validateFullName(String? value) {
     final trimmed = value?.trim() ?? '';

@@ -7,7 +7,7 @@ import '../services/firestore_service.dart';
 
 class UserRepository {
   UserRepository({FirestoreService? firestoreService})
-      : _firestoreService = firestoreService ?? FirestoreService();
+    : _firestoreService = firestoreService ?? FirestoreService();
 
   final FirestoreService _firestoreService;
 
@@ -15,11 +15,18 @@ class UserRepository {
     return _firestoreService.getUserProfile(uid);
   }
 
+  Future<Map<String, String>?> fetchPaymentAccount(String uid) =>
+      _firestoreService.getPaymentAccount(uid);
+
+  Future<void> savePaymentAccount(String uid, String platform, String number) =>
+      _firestoreService.savePaymentAccount(uid, platform, number);
+
   Future<void> createInitialProfile({
     required String uid,
     required String fullName,
     required String email,
     required DateTime termsAcceptedAt,
+    ({String platform, String number})? paymentAccount,
   }) {
     final profile = UserProfile(
       uid: uid,
@@ -30,7 +37,10 @@ class UserRepository {
       activeMode: AccountMode.customer,
       termsAcceptedAt: termsAcceptedAt,
     );
-    return _firestoreService.createUserProfile(profile);
+    return _firestoreService.createUserProfile(
+      profile,
+      paymentAccount: paymentAccount,
+    );
   }
 
   Future<void> completeProfile({

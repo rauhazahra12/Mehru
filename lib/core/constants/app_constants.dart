@@ -15,7 +15,9 @@ class AppConstants {
   static const String lendersPrivateCollection = 'lenders_private';
   static const String outfitsCollection = 'outfits';
 
-  static const String supportEmail = 'support@mehru.pk';
+  static const String supportEmail = String.fromEnvironment(
+    'MEHRU_SUPPORT_EMAIL',
+  );
 
   static const int verificationResendCooldownSeconds = 60;
   static const int marketplacePageSize = 16;
@@ -31,6 +33,7 @@ class AppConstants {
   ];
 
   static const List<String> browseCategories = [
+    'Dupatta',
     'Lehenga',
     'Saree',
     'Gharara',
@@ -150,8 +153,8 @@ Mehru Lender Terms
 
 3. Handover, Returns & Commission
 • Outfits are collected and returned in person according to your stated collection hours and location.
-• Mehru charges a 15% platform commission on the original rental amount.
-• Refundable security deposits, late-return fees, excessive cleaning, damage, and missing accessory claims are governed by evidence-based review.
+• Customers pay the full rental amount through Mehru’s official checkout. Mehru deducts a 15% commission from the rental price.
+• Late returns, excessive cleaning, damage, and missing accessory claims are subject to evidence-based review.
 ''';
 
   static const List<String> pakistaniCities = [
@@ -188,8 +191,8 @@ Mehru is a peer-to-peer and boutique Pakistani occasionwear rental marketplace c
 3. Rentals, Collection & Return
 • Outfits are collected and returned in person at the agreed location and schedule.
 • Customers must return outfits on time and in the same condition received, accounting for normal wear.
-• Refundable security deposits, late-return fees, excessive cleaning charges, damage charges, and missing accessory charges are governed by the booking agreement accepted prior to handover.
-• Mehru charges a 15% platform commission on the original rental amount.
+• The booking agreement governs additional charges for late returns, excessive cleaning, damage, and missing accessories.
+• Customers pay the full rental amount through checkout. Mehru deducts its 15% commission before paying the lender.
 
 4. Lender Obligations
 • Lenders must represent outfits accurately with real photographs, accurate measurements, cleaning status, and alteration policies.
@@ -199,7 +202,9 @@ Mehru is a peer-to-peer and boutique Pakistani occasionwear rental marketplace c
 • Double-booking intentionally, misrepresenting outfit condition, harassing users, or bypassing platform policies may result in account restriction or termination.
 
 6. Contact & Support
-For disputes, safety reports, or account assistance, contact Mehru Help Centre via email at support@mehru.pk.
+After deal confirmation, use Mehru checkout to pay the rental price through Easypaisa or JazzCash. Enter the platform and number you paid from and upload your confirmation screenshot.
+Cancellations before collection and refunds are reviewed against the agreed rental terms. Use the Help Centre to submit a report, review request or dispute. Both parties can leave one review after a completed rental.
+Mehru is an academic demonstration. Do not send real money or upload a real receipt.
 ''';
 
   static const String privacyPolicyText = '''
@@ -208,7 +213,7 @@ Mehru Privacy Policy
 1. Information We Collect
 • Account Data: Full name, email address, phone number, city, and account mode preferences stored securely in Cloud Firestore under your user record.
 • Authentication Data: Managed by Firebase Authentication, including email verification status.
-• Trust & Rental Records: Terms acceptance timestamp, profile completion status, and (in future modules) booking history, reviews, and condition evidence.
+• Trust & Rental Records: Terms acceptance timestamp, profile completion status, and booking history, reviews, and condition evidence.
 
 2. What We Do Not Collect
 • Mehru does not collect CNIC numbers, government ID scans, biometric data, or identity verification selfies.
@@ -224,6 +229,8 @@ Mehru Privacy Policy
 
 5. Your Choices
 • You may update your profile details, switch between Customer and Lender modes (once lender registration is completed), or log out at any time.
-• For privacy inquiries or account deletion requests, email privacy@mehru.pk.
+• Private chats, reports, disputes and evidence have restricted access. Reviews written by customers appear with the outfit and storefront. Shared outfit requests require your consent and contain only the submitted outfit requirements.
+• When you use Gul or Mehr, selected text, images and relevant records may be processed by Gemini. Review the output before acting. Keep payment proofs, wallet details and transaction references out of AI conversations. Each assistant offers separate history and deletion.
+• Use Contact Mehru Support for privacy inquiries and account deletion requests.
 ''';
 }

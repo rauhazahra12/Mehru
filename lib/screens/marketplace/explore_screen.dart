@@ -306,7 +306,10 @@ class _ExploreScreenState extends State<ExploreScreen> {
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(24, 14, 24, 12),
                   sliver: SliverToBoxAdapter(
-                    child: Row(
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         OutlinedButton.icon(
                           onPressed: _openFilterSheet,
@@ -335,7 +338,6 @@ class _ExploreScreenState extends State<ExploreScreen> {
                                 : 'Filters',
                           ),
                         ),
-                        const SizedBox(width: 8),
                         OutlinedButton.icon(
                           onPressed: _openFilterSheet,
                           style: OutlinedButton.styleFrom(
@@ -351,7 +353,6 @@ class _ExploreScreenState extends State<ExploreScreen> {
                           icon: const Icon(Icons.sort_rounded, size: 17),
                           label: Text(filter.sort.label),
                         ),
-                        const Spacer(),
                         if (!marketplace.isExploreLoading)
                           Text(
                             '${outfits.length} ${outfits.length == 1 ? 'outfit' : 'outfits'}',

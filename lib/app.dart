@@ -88,7 +88,7 @@ class _MehruRootGateState extends State<_MehruRootGate> {
   @override
   void initState() {
     super.initState();
-    Future<void>.delayed(const Duration(milliseconds: 900), () {
+    Future<void>.delayed(const Duration(seconds: 3), () {
       if (mounted) {
         setState(() => _minSplashElapsed = true);
       }

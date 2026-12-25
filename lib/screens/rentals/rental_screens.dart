@@ -1,3 +1,6 @@
+import '../support/review_section.dart';
+import '../support/help_centre_screen.dart';
+
 import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -11,12 +14,16 @@ import '../../core/utils/photo_format.dart';
 import '../../services/private_evidence_service.dart';
 import '../../models/outfit.dart';
 import '../../models/rental_booking.dart';
+import '../../models/rental_payment.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/rental_provider.dart';
 import '../../widgets/mehru_button.dart';
 import '../../widgets/rental_ui.dart';
 import 'availability_calendar.dart';
 import 'payment_screens.dart';
+import 'rental_request_screen.dart';
+import '../../repositories/catalogue_repository.dart';
+import '../../services/manual_email_service.dart';
 import 'settlement_section.dart';
 import '../chats/chat_screens.dart';
 
@@ -81,9 +88,10 @@ class _RentalsScreenState extends State<RentalsScreen> {
       body: StreamBuilder<List<RentalBooking>>(
         stream: _stream,
         builder: (context, snapshot) {
-          if (uid == null)
+          if (uid == null) {
             return const Center(child: Text('Sign in to view rentals.'));
-          if (snapshot.hasError)
+          }
+          if (snapshot.hasError) {
             return Center(
               child: LoadFailure(
                 'Could not load rentals.',
@@ -95,8 +103,10 @@ class _RentalsScreenState extends State<RentalsScreen> {
                 ),
               ),
             );
-          if (!snapshot.hasData)
+          }
+          if (!snapshot.hasData) {
             return const Center(child: CircularProgressIndicator());
+          }
           final filters = _filters;
           final bookings = snapshot.data!.where(filters[_filter]!).toList();
           if (_filter == 'Upcoming collections' ||
@@ -178,8 +188,8 @@ class RentalCard extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Text(
-                '${pkr(booking.rentalAmount)} rental · ${pkr(booking.deposit)} refundable deposit\n'
-                'Ref. ${booking.id}\n${booking.isOverdue ? 'Overdue' : booking.status.label}',
+                '${pkr(booking.rentalAmount)} rental\n'
+                'Ref. ${booking.id}\n${booking.isOverdue ? 'Overdue' : booking.statusLabel}',
               ),
             ),
             Padding(
@@ -223,6 +233,8 @@ class RentalPolicyList extends StatelessWidget {
       'damage': 'Damage',
       'missingAccessories': 'Missing accessories',
       'cancellation': 'Cancellation',
+      'payment': 'Payment',
+      'payout': 'Lender payout',
     };
     return ExpansionTile(
       title: const Text('Rental agreement and policies'),
@@ -278,13 +290,94 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
       if (mounted && success != null) showMessage(context, success);
     } catch (error) {
       debugPrint('Rental action: $error');
-      if (mounted)
+      if (mounted) {
         showMessage(
           context,
           actionError(error, 'Could not update this rental. Try again.'),
         );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _dealEmail(RentalBooking booking, {required bool lender}) async {
+    final period = booking.period;
+    final requested = booking.status == RentalStatus.requested;
+    final subject = requested
+        ? 'Review rental deal ${booking.id}'
+        : 'Rental deal update ${booking.id}';
+    final body = [
+      'Customer: ${booking.customerName}',
+      'Outfit: ${booking.title}',
+      'Booking reference: ${booking.id}',
+      'Collection: ${RentalDate.label(period.start)}, ${RentalDate.timeLabel(period.collectionMinute)} PKT',
+      'Return: ${RentalDate.label(period.end)}, ${RentalDate.timeLabel(period.returnMinute)} PKT',
+      'Agreed rental: ${pkr(booking.rentalAmount)}',
+      if (booking.deposit > 0) 'Refundable deposit: ${pkr(booking.deposit)}',
+      if (!lender)
+        'Expected lender earnings after commission: ${pkr(booking.lenderEarnings)}',
+      'Status: ${booking.statusLabel}',
+      '',
+      requested
+          ? 'Open Rentals inside Mehru to review and respond to the deal.'
+          : 'Open Rental Details inside Mehru to review the response and next steps.',
+    ].join('\n');
+    final opened = await composeMehruEmail(subject: subject, body: body);
+    if (mounted) {
+      showMessage(
+        context,
+        opened
+            ? 'Add the recipient in your mail app and send when ready.'
+            : 'Email draft copied. Add the recipient in your mail app.',
+      );
+    }
+  }
+
+  Future<void> _changes(RentalBooking booking) async {
+    final result = await showDialog<(String, RentalPeriod?)>(
+      context: context,
+      builder: (_) => _DealChangesDialog(booking: booking),
+    );
+    if (result == null || !mounted) return;
+    final repo = context.read<RentalProvider>().repository;
+    await _run(
+      () =>
+          repo.requestChanges(booking.id, result.$1, proposedPeriod: result.$2),
+      success: 'Changes sent for customer review.',
+    );
+  }
+
+  Future<void> _reviewRevision(RentalBooking booking) async {
+    try {
+      final outfit = await CatalogueRepository().fetchPublishedOutfitById(
+        booking.outfitId,
+      );
+      if (outfit == null) {
+        throw StateError('The outfit is no longer published.');
+      }
+      if (!mounted) return;
+      final proposed = booking.data['proposedPeriod'] as Map?;
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => RentalRequestScreen(
+            outfit: outfit,
+            revisionOf: booking.id,
+            conversationId: booking.data['conversationId'] as String?,
+            initialPeriod: proposed == null
+                ? booking.period
+                : RentalPeriod.fromMap(Map<String, dynamic>.from(proposed)),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        showMessage(
+          context,
+          actionError(e, 'Could not open the revised deal.'),
+        );
+      }
     }
   }
 
@@ -380,18 +473,21 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
       body: StreamBuilder<RentalBooking?>(
         stream: _stream,
         builder: (context, snapshot) {
-          if (snapshot.hasError)
+          if (snapshot.hasError) {
             return Center(
               child: LoadFailure(
                 'Could not load this rental.',
                 () => setState(_connect),
               ),
             );
-          if (snapshot.connectionState == ConnectionState.waiting)
+          }
+          if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
+          }
           final booking = snapshot.data;
-          if (booking == null)
+          if (booking == null) {
             return const Center(child: Text('This rental is unavailable.'));
+          }
           final period = booking.period;
           final lender =
               booking.lenderId ==
@@ -399,8 +495,9 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
           if (booking.canExpire && !_triedExpiry) {
             _triedExpiry = true;
             WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted)
+              if (mounted) {
                 _run(() => repo.close(widget.id, RentalStatus.expired));
+              }
             });
           }
           final timeline =
@@ -428,14 +525,18 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
                       style: MehruTypography.titleMedium(),
                     ),
                     subtitle: Text(
-                      '${booking.isOverdue ? 'Overdue' : booking.status.label} · Ref. ${booking.id}',
+                      '${booking.isOverdue ? 'Overdue' : booking.statusLabel} · Ref. ${booking.id}',
                     ),
                   ),
                   Text('Customer · ${booking.customerName}'),
                   Text('Lender · ${booking.lenderName}'),
                   if (!lender)
                     TextButton.icon(
-                      onPressed: () => openLenderConversation(context, booking.lenderId, bookingId: booking.id),
+                      onPressed: () => openLenderConversation(
+                        context,
+                        booking.lenderId,
+                        bookingId: booking.id,
+                      ),
                       icon: const Icon(Icons.chat_bubble_outline),
                       label: const Text('Message lender'),
                     ),
@@ -463,7 +564,8 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
                   ].contains(booking.status))
                     _CollectionPoint(id: booking.id),
                   Text('Rental amount · ${pkr(booking.rentalAmount)}'),
-                  Text('Refundable deposit · ${pkr(booking.deposit)}'),
+                  if (booking.deposit > 0)
+                    Text('Refundable deposit · ${pkr(booking.deposit)}'),
                   Text('Total · ${pkr(booking.total)}'),
                   if (booking.data['agreementAcceptedAt']
                       case final Timestamp accepted)
@@ -549,8 +651,76 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
                       title: const Text('Return recorded'),
                       subtitle: Text('${_timestamp(actual)} PKT'),
                     ),
-                  if (![RentalStatus.requested, RentalStatus.rejected].contains(booking.status))
-                    BookingPayments(key: ValueKey('payments-${booking.id}'), booking: booking),
+                  if (booking.usesDeal &&
+                      booking.status == RentalStatus.requested &&
+                      !lender)
+                    TextButton.icon(
+                      onPressed: () => _dealEmail(booking, lender: false),
+                      icon: const Icon(Icons.mail_outline),
+                      label: const Text('Draft lender verification email'),
+                    ),
+                  if (booking.usesDeal &&
+                      lender &&
+                      [
+                        RentalStatus.awaitingPayment,
+                        RentalStatus.rejected,
+                        RentalStatus.changesRequested,
+                      ].contains(booking.status))
+                    TextButton.icon(
+                      onPressed: () => _dealEmail(booking, lender: true),
+                      icon: const Icon(Icons.mail_outline),
+                      label: const Text('Draft customer status email'),
+                    ),
+                  if (booking.data['changeRequest'] case final String changes)
+                    ListTile(
+                      title: const Text('Requested changes'),
+                      subtitle: Text(changes),
+                    ),
+                  if (!lender &&
+                      booking.status == RentalStatus.changesRequested)
+                    MehruButton(
+                      label: 'Review revised deal',
+                      onPressed: () => _reviewRevision(booking),
+                    ),
+                  if (![
+                    RentalStatus.requested,
+                    RentalStatus.changesRequested,
+                    RentalStatus.rejected,
+                  ].contains(booking.status))
+                    BookingPayments(
+                      key: ValueKey('payments-${booking.id}'),
+                      booking: booking,
+                    ),
+                  if (booking.status == RentalStatus.completed)
+                    ReviewSection(
+                      key: ValueKey(booking.id),
+                      booking: booking,
+                      lender: lender,
+                    ),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      TextButton.icon(
+                        onPressed: () => openSafetyPage(
+                          context,
+                          SafetyCaseForm(
+                            kind: 'booking',
+                            reference: booking.id,
+                            booking: booking,
+                          ),
+                        ),
+                        icon: const Icon(Icons.flag_outlined),
+                        label: const Text('Raise a rental dispute'),
+                      ),
+                      TextButton(
+                        onPressed: () => openSafetyPage(
+                          context,
+                          ContactSupportScreen(bookingId: booking.id),
+                        ),
+                        child: const Text('Contact support'),
+                      ),
+                    ],
+                  ),
                   if (booking.expiresAt != null &&
                       [
                         RentalStatus.requested,
@@ -559,8 +729,15 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
                     Text(
                       'Expires · ${DateFormat('d MMM y, h:mm a').format(booking.expiresAt!.toUtc().add(const Duration(hours: 5)))} PKT',
                     ),
-                  if ([RentalStatus.returned, RentalStatus.completed, RentalStatus.disputed].contains(booking.status))
-                    SettlementSection(key: ValueKey('settlement-${booking.id}'), booking: booking),
+                  if ([
+                    RentalStatus.returned,
+                    RentalStatus.completed,
+                    RentalStatus.disputed,
+                  ].contains(booking.status))
+                    SettlementSection(
+                      key: ValueKey('settlement-${booking.id}'),
+                      booking: booking,
+                    ),
                   if (booking.data['disputeReason'] case final String reason)
                     ListTile(
                       title: const Text('Dispute reason'),
@@ -608,12 +785,18 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
                         label: const Text('View outfit calendar'),
                       ),
                       MehruButton(
-                        label: 'Accept and reserve dates',
+                        label: booking.usesDeal
+                            ? 'Confirm Deal'
+                            : 'Accept and reserve dates',
                         onPressed: () async {
                           if (await confirmAction(
                             context,
-                            'Reserve these dates?',
-                            'The rental and cleaning dates will be held while payment is pending.',
+                            booking.usesDeal
+                                ? 'Confirm this deal?'
+                                : 'Reserve these dates?',
+                            booking.usesDeal
+                                ? '$centralCheckoutPolicy\n\n$lenderPayoutConditions'
+                                : 'The rental and cleaning dates will be held while payment is pending.',
                           )) {
                             _run(
                               () => repo.accept(widget.id),
@@ -622,16 +805,26 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
                           }
                         },
                       ),
+                      if (booking.usesDeal)
+                        TextButton(
+                          onPressed: () => _changes(booking),
+                          child: const Text('Request Changes'),
+                        ),
                       TextButton(
                         onPressed: _reject,
-                        child: const Text('Reject request'),
+                        child: Text(
+                          booking.usesDeal ? 'Reject Deal' : 'Reject request',
+                        ),
                       ),
                     ],
                     if ([
-                      RentalStatus.requested,
-                      RentalStatus.awaitingPayment,
-                    ].contains(booking.status) ||
-                        booking.status == RentalStatus.confirmed && booking.data['collectionCustomer'] == null && booking.data['collectionLender'] == null)
+                          RentalStatus.requested,
+                          RentalStatus.changesRequested,
+                          RentalStatus.awaitingPayment,
+                        ].contains(booking.status) ||
+                        booking.status == RentalStatus.confirmed &&
+                            booking.data['collectionCustomer'] == null &&
+                            booking.data['collectionLender'] == null)
                       TextButton(
                         onPressed: () async {
                           if (await confirmAction(
@@ -683,6 +876,107 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
           );
         },
       ),
+    );
+  }
+}
+
+class _DealChangesDialog extends StatefulWidget {
+  const _DealChangesDialog({required this.booking});
+  final RentalBooking booking;
+  @override
+  State<_DealChangesDialog> createState() => _DealChangesDialogState();
+}
+
+class _DealChangesDialogState extends State<_DealChangesDialog> {
+  String _reason = '';
+  late var _start = widget.booking.period.start;
+  late var _end = widget.booking.period.end;
+  bool _datesEdited = false;
+
+  Future<void> _pick(bool returning) async {
+    final current = returning ? _end : _start;
+    final today = RentalDate.today;
+    final date = await showDatePicker(
+      context: context,
+      initialDate: RentalDate.asDate(current < today ? today : current),
+      firstDate: RentalDate.asDate(today),
+      lastDate: RentalDate.asDate(today + RentalDate.horizon),
+    );
+    if (date == null || !mounted) return;
+    setState(() {
+      final day = RentalDate.fromDate(date);
+      if (returning) {
+        _end = day;
+      } else {
+        _start = day;
+      }
+      _datesEdited = true;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final period = widget.booking.period;
+    final proposed = RentalPeriod(
+      event: period.event,
+      start: _start,
+      end: _end,
+      collectionMinute: period.collectionMinute,
+      returnMinute: period.returnMinute,
+    );
+    var datesValid = !_datesEdited;
+    if (_datesEdited) {
+      try {
+        proposed.validate(buffer: widget.booking.buffer);
+        datesValid = true;
+      } on StateError {
+        datesValid = false;
+      }
+    }
+    return AlertDialog(
+      title: const Text('Request Changes'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              onChanged: (value) => setState(() => _reason = value.trim()),
+              maxLength: 500,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Explain the changes',
+              ),
+            ),
+            TextButton(
+              onPressed: () => _pick(false),
+              child: Text('Proposed collection · ${RentalDate.label(_start)}'),
+            ),
+            TextButton(
+              onPressed: () => _pick(true),
+              child: Text('Proposed return · ${RentalDate.label(_end)}'),
+            ),
+            if (!datesValid)
+              const Text(
+                'Choose a future rental period that includes the event date.',
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Back'),
+        ),
+        FilledButton(
+          onPressed: _reason.isEmpty || !datesValid
+              ? null
+              : () => Navigator.pop(context, (
+                  _reason,
+                  _datesEdited ? proposed : null,
+                )),
+          child: const Text('Send changes'),
+        ),
+      ],
     );
   }
 }
@@ -748,12 +1042,14 @@ class _HandoverDialogState extends State<_HandoverDialog> {
         imageQuality: 82,
       );
       if (file == null) return;
-      if (await file.length() > 8 * 1024 * 1024)
+      if (await file.length() > 8 * 1024 * 1024) {
         throw StateError('Choose a photograph under 8 MB.');
+      }
       final bytes = await file.readAsBytes();
       final type = photoContentType(bytes);
-      if (type == null)
+      if (type == null) {
         throw StateError('Choose a JPEG, PNG or WebP photograph.');
+      }
       final ref = await _evidence.upload(
         bookingId: widget.booking.id,
         returning: widget.returning,
@@ -763,11 +1059,12 @@ class _HandoverDialogState extends State<_HandoverDialog> {
       if (mounted) setState(() => _refs.add(ref));
     } catch (error) {
       debugPrint('Private handover evidence: $error');
-      if (mounted)
+      if (mounted) {
         showMessage(
           context,
           actionError(error, 'Could not upload evidence. Try again.'),
         );
+      }
     } finally {
       if (mounted) setState(() => _uploading = false);
     }
@@ -920,15 +1217,17 @@ class _EvidencePreviewState extends State<_EvidencePreview> {
       child: FutureBuilder<Uint8List>(
         future: _image,
         builder: (context, snapshot) {
-          if (snapshot.hasError)
+          if (snapshot.hasError) {
             return Center(
               child: LoadFailure(
                 'Could not load the photograph.',
                 () => setState(() => _image = _load()),
               ),
             );
-          if (!snapshot.hasData)
+          }
+          if (!snapshot.hasData) {
             return const Center(child: CircularProgressIndicator());
+          }
           return InteractiveViewer(
             child: Image.memory(
               snapshot.data!,

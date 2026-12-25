@@ -81,7 +81,6 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 MehruHeader(
-                  eyebrow: 'M E H R U  /  P E R S O N A L   D E T A I L S',
                   title: 'Edit profile.',
                   showBackButton: true,
                   onBack: () {

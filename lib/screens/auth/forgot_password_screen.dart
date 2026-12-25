@@ -51,7 +51,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 MehruHeader(
-                  eyebrow: 'M E H R U  /  R E C O V E R   A C C E S S',
                   title: 'Reset password.',
                   subtitle:
                       'Enter your account email and we will send you a Firebase password reset link.',

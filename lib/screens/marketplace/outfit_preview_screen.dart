@@ -1,13 +1,18 @@
+import '../support/review_section.dart';
+import '../support/help_centre_screen.dart';
 import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import '../../widgets/outfit_photo.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/theme/mehru_colors.dart';
 import '../../core/theme/mehru_typography.dart';
 import '../../models/outfit.dart';
+import '../../models/rental_booking.dart';
+import '../../models/user_measurements.dart';
 import '../../providers/favourites_provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/mehru_button.dart';
@@ -63,17 +68,19 @@ class _OutfitPreviewScreenState extends State<OutfitPreviewScreen> {
       final result = await context
           .read<MarketplaceProvider>()
           .fetchOutfitPreview(widget.outfitId);
-      if (mounted)
+      if (mounted) {
         setState(() {
           outfit = result;
           loading = false;
         });
+      }
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           loading = false;
           loadError = true;
         });
+      }
     }
   }
 
@@ -86,6 +93,12 @@ class _OutfitPreviewScreenState extends State<OutfitPreviewScreen> {
         backgroundColor: MehruColors.ivory,
         title: Text('Outfit Details', style: MehruTypography.titleMedium()),
         actions: [
+          if (o != null && !widget.lenderPreview)
+            IconButton(
+              tooltip: 'Report listing',
+              onPressed: () => openSafetyPage(context, SafetyCaseForm(kind: 'outfit', reference: o.id)),
+              icon: const Icon(Icons.flag_outlined),
+            ),
           if (o != null && !widget.lenderPreview)
             Consumer<FavouritesProvider>(
               builder: (_, f, _) => IconButton(
@@ -102,12 +115,13 @@ class _OutfitPreviewScreenState extends State<OutfitPreviewScreen> {
                 try {
                   await ShareService.shareOutfit(o);
                 } catch (_) {
-                  if (context.mounted)
+                  if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
                         content: Text('Sharing is unavailable right now.'),
                       ),
                     );
+                  }
                 }
               },
               icon: const Icon(Icons.share_outlined),
@@ -144,6 +158,8 @@ class _OutfitPreviewScreenState extends State<OutfitPreviewScreen> {
   }
 
   Widget _content(Outfit o) {
+    final canContact = !widget.lenderPreview &&
+        context.watch<AuthProvider>().firebaseUser?.uid != o.lenderId;
     final List<Object> images = widget.lenderPreview
         ? widget.previewPhotos
         : <String>{
@@ -154,7 +170,7 @@ class _OutfitPreviewScreenState extends State<OutfitPreviewScreen> {
       padding: EdgeInsets.zero,
       children: [
         SizedBox(
-          height: 440,
+          height: (MediaQuery.sizeOf(context).height * .43).clamp(200.0, 380.0),
           child: Stack(
             fit: StackFit.expand,
             children: [
@@ -186,10 +202,10 @@ class _OutfitPreviewScreenState extends State<OutfitPreviewScreen> {
                           errorBuilder: (_, _, _) =>
                               const Icon(Icons.broken_image_outlined),
                         )
-                      : Image.network(
+                      : OutfitPhoto(
                           images[i] as String,
                           fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) => const Center(
+                          fallback: const Center(
                             child: Icon(
                               Icons.checkroom,
                               size: 56,
@@ -233,12 +249,20 @@ class _OutfitPreviewScreenState extends State<OutfitPreviewScreen> {
                 'PKR ${_pkr.format(o.rentalPricePkr)}',
                 style: MehruTypography.headlineMedium(color: MehruColors.wine),
               ),
-              if (o.securityDepositPkr > 0)
-                Text(
-                  'Refundable security deposit · PKR ${_pkr.format(o.securityDepositPkr)}',
-                  style: MehruTypography.bodySmall(),
+              if (canContact) ...[
+                const SizedBox(height: 14),
+                if (o.rentalEnabled || o.canOpenDemoCheckout)
+                  MehruButton(
+                    label: 'Rent this outfit',
+                    onPressed: () => _startRental(o),
+                  ),
+                MehruButton(
+                  label: 'Chat with owner',
+                  variant: MehruButtonVariant.secondary,
+                  onPressed: () => openLenderConversation(context, o.lenderId, outfitId: o.id),
                 ),
-              const Divider(height: 30),
+              ],
+              const Divider(height: 24),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -247,25 +271,33 @@ class _OutfitPreviewScreenState extends State<OutfitPreviewScreen> {
                     _pill('Size ${o.standardSize}'),
                   if (o.condition.isNotEmpty) _pill(o.condition),
                   if (o.fabric?.isNotEmpty == true) _pill(o.fabric!),
-                  ...o.colors.map(_pill),
-                  ...o.occasions.map(_pill),
-                  ...o.styleTags.map(_pill),
                 ],
               ),
               if (o.description.isNotEmpty)
                 _section('About this outfit', o.description),
-              if (o.embellishment?.isNotEmpty == true)
-                _section('Embellishment', o.embellishment!),
-              if (o.pickupSummary?.isNotEmpty == true)
-                _section('Collection', o.pickupSummary!),
-              if (o.rentalDurationDays != null)
-                _section('Rental duration', '${o.rentalDurationDays} days'),
-              if (o.includedAccessories.isNotEmpty)
-                _section(
-                  'Included accessories',
-                  o.includedAccessories.join(', '),
-                ),
               ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                title: const Text('Outfit details'),
+                children: [
+                  if (o.embellishment?.isNotEmpty == true)
+                    ListTile(title: const Text('Embellishment'), subtitle: Text(o.embellishment!)),
+                  if (o.pickupSummary?.isNotEmpty == true)
+                    ListTile(title: const Text('Collection'), subtitle: Text(o.pickupSummary!)),
+                  if (o.rentalEnabled && o.rentalDurationDays != null)
+                    ListTile(title: const Text('Rental duration'), subtitle: Text('${o.rentalDurationDays} days')),
+                  if (o.includedAccessories.isNotEmpty)
+                    ListTile(title: const Text('Included accessories'), subtitle: Text(o.includedAccessories.join(', '))),
+                  for (final entry in {
+                    'Colours': o.colors,
+                    'Occasions': o.occasions,
+                    'Style': o.styleTags,
+                  }.entries)
+                    if (entry.value.isNotEmpty)
+                      ListTile(title: Text(entry.key), subtitle: Text(entry.value.join(', '))),
+                ],
+              ),
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
                 title: const Text('Size & Fit'),
                 children: [
                   if (o.fabricStretch?.isNotEmpty == true)
@@ -287,9 +319,13 @@ class _OutfitPreviewScreenState extends State<OutfitPreviewScreen> {
                       .where((e) => e.value is num)
                       .map(
                         (e) => ListTile(
-                          title: Text(e.key),
+                          title: Text(_measurementLabels[e.key] ?? e.key),
                           trailing: Text(
-                            '${e.value} ${o.measurements['unit'] ?? 'cm'}',
+                            '${NumberFormat('0.##').format(
+                              MeasurementUnit.fromString(o.measurements['unit']?.toString()) == MeasurementUnit.inches
+                                  ? e.value as num
+                                  : (e.value as num) / UserMeasurements.cmPerInch,
+                            )} in',
                           ),
                         ),
                       ),
@@ -297,28 +333,12 @@ class _OutfitPreviewScreenState extends State<OutfitPreviewScreen> {
                 ],
               ),
               if (!widget.lenderPreview) ...[
-                if (context.watch<AuthProvider>().firebaseUser?.uid !=
-                    o.lenderId)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    child: MehruButton(
-                      label: 'Check dates and request rental',
-                      icon: Icons.calendar_month_outlined,
-                      onPressed: () => Navigator.push(
-                        context,
-                        MaterialPageRoute<void>(
-                          builder: (_) => RentalRequestScreen(outfit: o),
-                        ),
-                      ),
-                    ),
-                  ),
                 _LenderCard(outfit: o),
-                if (context.watch<AuthProvider>().firebaseUser?.uid != o.lenderId)
-                  TextButton.icon(
-                    onPressed: () => openLenderConversation(context, o.lenderId, outfitId: o.id),
-                    icon: const Icon(Icons.chat_bubble_outline),
-                    label: const Text('Message lender'),
-                  ),
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  title: const Text('Reviews'),
+                  children: [ReputationSection(key: ValueKey(o.id), id: o.id, outfit: true)],
+                ),
               ],
               _Policies(outfit: o),
               if (!widget.lenderPreview) _Related(outfit: o),
@@ -327,6 +347,44 @@ class _OutfitPreviewScreenState extends State<OutfitPreviewScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  static const _measurementLabels = {
+    'shoulderWidth': 'Shoulder width',
+    'bust': 'Chest / bust',
+    'waist': 'Waist',
+    'hips': 'Hips',
+    'sleeveLength': 'Sleeve length',
+    'outfitLength': 'Outfit length',
+    'length': 'Length',
+    'width': 'Width',
+  };
+
+  Future<void> _startRental(Outfit outfit) async {
+    if (outfit.rentalEnabled) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => RentalRequestScreen(outfit: outfit, continueToChat: true),
+        ),
+      );
+      return;
+    }
+    if (!outfit.canOpenDemoCheckout) return;
+    final today = RentalDate.today;
+    final date = await showDatePicker(
+      context: context,
+      helpText: 'Choose your event date',
+      firstDate: RentalDate.asDate(today),
+      lastDate: RentalDate.asDate(today + RentalDate.horizon),
+    );
+    if (date == null || !mounted) return;
+    await openLenderConversation(
+      context,
+      outfit.lenderId,
+      outfitId: outfit.id,
+      initialDraft: 'Is this outfit available for ${RentalDate.label(RentalDate.fromDate(date))}?',
     );
   }
 
@@ -349,7 +407,7 @@ class _OutfitPreviewScreenState extends State<OutfitPreviewScreen> {
   Widget _fitCompare(Outfit o) => Consumer<ProfileProvider>(
     builder: (context, profile, _) {
       final m = profile.measurements;
-      if (m == null || !m.hasAnyMeasurement)
+      if (m == null || !m.hasAnyMeasurement) {
         return TextButton.icon(
           onPressed: () => Navigator.push(
             context,
@@ -358,6 +416,7 @@ class _OutfitPreviewScreenState extends State<OutfitPreviewScreen> {
           icon: const Icon(Icons.straighten),
           label: const Text('Add your measurements'),
         );
+      }
       final diffs = compareOutfitMeasurements(o, m).descriptions.entries
           .map((entry) => '${entry.key} · ${entry.value}').toList();
       return Padding(
@@ -458,8 +517,9 @@ class _PoliciesState extends State<_Policies> {
           l.missingAccessoryPolicy,
         ),
       };
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      return ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        title: const Text('Rental policies'),
         children: entries.entries
             .where((e) => e.value.trim().isNotEmpty)
             .map((e) => ListTile(title: Text(e.key), subtitle: Text(e.value)))
@@ -538,8 +598,9 @@ class _Related extends StatelessWidget {
             .length *
         2;
     if ((o.rentalPricePkr - outfit.rentalPricePkr).abs() <=
-        outfit.rentalPricePkr * 0.25)
+        outfit.rentalPricePkr * 0.25) {
       score += 2;
+    }
     return score;
   }
 }
@@ -562,10 +623,9 @@ class _ZoomImage extends StatelessWidget {
       child: url == null
           ? const Icon(Icons.checkroom, color: Colors.white)
           : InteractiveViewer(
-              child: Image.network(
+              child: OutfitPhoto(
                 url!,
-                errorBuilder: (_, _, _) =>
-                    const Icon(Icons.broken_image, color: Colors.white),
+                fallback: const Icon(Icons.broken_image, color: Colors.white),
               ),
             ),
     ),
@@ -690,6 +750,21 @@ class _PaginatedPublicStorefrontScreenState
                   ),
                   const SizedBox(height: 12),
                   Text('${lender.lenderType.title} · ${lender.city}'),
+                  ReputationSection(key: ValueKey(lender.uid), id: lender.uid),
+                  if (lender.createdAt case final DateTime started)
+                    Text(DateTime.now().difference(started).inDays < 30
+                        ? 'New to Mehru'
+                        : 'Lender since ${DateFormat.yMMM().format(started)}'),
+                  if (context.watch<AuthProvider>().firebaseUser?.uid != lender.uid
+                      && context.watch<AuthProvider>().firebaseUser?.emailVerified == true) ...[
+                    BlockAccountTile(id: lender.uid, name: lender.storefrontName),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.flag_outlined),
+                      title: const Text('Report account'),
+                      onTap: () => openSafetyPage(context, SafetyCaseForm(kind: 'account', reference: lender.uid)),
+                    ),
+                  ],
                   if (context.watch<AuthProvider>().firebaseUser?.uid != lender.uid)
                     TextButton.icon(
                       onPressed: () => openLenderConversation(context, lender.uid),

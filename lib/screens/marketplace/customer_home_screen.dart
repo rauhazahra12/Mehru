@@ -25,10 +25,12 @@ class CustomerHomeScreen extends StatefulWidget {
     super.key,
     required this.onOpenExplore,
     required this.onOpenProfile,
+    this.onOpenGul,
   });
 
   final ValueChanged<MarketplaceFilter> onOpenExplore;
   final VoidCallback onOpenProfile;
+  final VoidCallback? onOpenGul;
 
   @override
   State<CustomerHomeScreen> createState() => _CustomerHomeScreenState();
@@ -106,13 +108,10 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                city != null && city.isNotEmpty
-                                    ? 'M E H R U  ·  ${city.toUpperCase()}'
-                                    : 'M E H R U  /  A T E L I E R',
-                                style: MehruTypography.eyebrow(),
-                              ),
-                              const SizedBox(height: 6),
+                              if (city != null && city.isNotEmpty) ...[
+                                Text(city, style: MehruTypography.eyebrow()),
+                                const SizedBox(height: 6),
+                              ],
                               Text(
                                 'Hello, $firstName',
                                 style: MehruTypography.displayMedium(),
@@ -120,6 +119,20 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                             ],
                           ),
                         ),
+                        if (widget.onOpenGul != null)
+                          IconButton(
+                            tooltip: 'Chat with Gul',
+                            onPressed: widget.onOpenGul,
+                            icon: ClipOval(
+                              child: Image.asset(
+                                'assets/gul.png',
+                                width: 34,
+                                height: 34,
+                                fit: BoxFit.cover,
+                                alignment: Alignment.topCenter,
+                              ),
+                            ),
+                          ),
                         const NotificationBell(),
                         GestureDetector(
                           onTap: widget.onOpenProfile,
@@ -173,8 +186,26 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 20),
+                  ]),
+                ),
+              ),
 
+              if (marketplace.recentlyAdded.isNotEmpty)
+                ..._buildOutfitCarouselSliver(
+                  eyebrow: 'N E W   A R R I V A L S',
+                  title: 'Recently added',
+                  outfits: marketplace.recentlyAdded,
+                  onViewAll: () => widget.onOpenExplore(
+                    const MarketplaceFilter(
+                      sort: MarketplaceSort.recentlyAdded,
+                    ),
+                  ),
+                ),
+
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
+                sliver: SliverList(
+                  delegate: SliverChildListDelegate([
                     // Editorial Banner
                     Container(
                       padding: const EdgeInsets.all(22),
@@ -363,36 +394,9 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(24, 28, 24, 36),
                   sliver: SliverToBoxAdapter(
-                    child: MehruCard(
-                      backgroundColor: MehruColors.surfaceWarm,
-                      child: Column(
-                        children: [
-                          const Icon(
-                            Icons.auto_awesome_outlined,
-                            size: 30,
-                            color: MehruColors.wine,
-                          ),
-                          const SizedBox(height: 10),
-                          Text(
-                            'The atelier is preparing its first edit',
-                            textAlign: TextAlign.center,
-                            style: MehruTypography.headlineMedium(),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            'Published occasionwear from registered boutiques and outfit owners will appear here as listings go live.',
-                            textAlign: TextAlign.center,
-                            style: MehruTypography.bodyMedium(),
-                          ),
-                          const SizedBox(height: 16),
-                          MehruButton(
-                            label: 'Open Explore',
-                            variant: MehruButtonVariant.secondary,
-                            onPressed: () =>
-                                widget.onOpenExplore(const MarketplaceFilter()),
-                          ),
-                        ],
-                      ),
+                    child: Text(
+                      'No outfits available yet.',
+                      style: MehruTypography.headlineMedium(),
                     ),
                   ),
                 )
@@ -405,17 +409,6 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                     onViewAll: () => widget.onOpenExplore(
                       const MarketplaceFilter(
                         sort: MarketplaceSort.recommended,
-                      ),
-                    ),
-                  ),
-                if (marketplace.recentlyAdded.isNotEmpty)
-                  ..._buildOutfitCarouselSliver(
-                    eyebrow: 'N E W   A R R I V A L S',
-                    title: 'Recently added',
-                    outfits: marketplace.recentlyAdded,
-                    onViewAll: () => widget.onOpenExplore(
-                      const MarketplaceFilter(
-                        sort: MarketplaceSort.recentlyAdded,
                       ),
                     ),
                   ),

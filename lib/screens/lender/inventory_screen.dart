@@ -54,8 +54,9 @@ class _InventoryScreenState extends State<InventoryScreen> {
             _ => 'Customers will see this outfit in the marketplace.',
           },
         ) ||
-        !mounted)
+        !mounted) {
       return;
+    }
     setState(() => _saving.add(outfit.id));
     try {
       await context.read<InventoryProvider>().repository.changeStatus(
@@ -65,11 +66,12 @@ class _InventoryScreenState extends State<InventoryScreen> {
       if (mounted) showMessage(context, 'Listing updated.');
     } catch (error) {
       debugPrint('Listing status: $error');
-      if (mounted)
+      if (mounted) {
         showMessage(
           context,
           actionError(error, 'Could not update the listing.'),
         );
+      }
     } finally {
       if (mounted) setState(() => _saving.remove(outfit.id));
     }
@@ -181,7 +183,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                             style: MehruTypography.titleMedium(),
                           ),
                           subtitle: Text(
-                            '${outfit.category} · ${outfit.status.label}\n${pkr(outfit.rentalPricePkr)} rental · ${pkr(outfit.securityDepositPkr)} deposit',
+                            '${outfit.category} · ${outfit.status.label}\n${pkr(outfit.rentalPricePkr)} rental',
                           ),
                           onTap: () => Navigator.push(
                             context,

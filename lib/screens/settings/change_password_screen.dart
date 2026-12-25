@@ -63,7 +63,6 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 MehruHeader(
-                  eyebrow: 'M E H R U  /  S E C U R I T Y',
                   title: 'Change password.',
                   subtitle:
                       'Confirm your current password before choosing a new one.',

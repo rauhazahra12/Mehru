@@ -1,6 +1,8 @@
 import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+
 import '../core/constants/app_constants.dart';
 import '../core/utils/error_mapper.dart';
 import '../models/account_mode.dart';
@@ -26,9 +28,9 @@ class AuthProvider extends ChangeNotifier {
     AuthRepository? authRepository,
     UserRepository? userRepository,
     LocalStorageService? localStorageService,
-  })  : _authRepository = authRepository ?? AuthRepository(),
-        _userRepository = userRepository ?? UserRepository(),
-        _localStorage = localStorageService ?? LocalStorageService() {
+  }) : _authRepository = authRepository ?? AuthRepository(),
+       _userRepository = userRepository ?? UserRepository(),
+       _localStorage = localStorageService ?? LocalStorageService() {
     _init();
   }
 
@@ -100,7 +102,10 @@ class AuthProvider extends ChangeNotifier {
     await _syncUserState(user);
   }
 
-  Future<void> _syncUserState(User user, {bool promptModeAfterProfile = false}) async {
+  Future<void> _syncUserState(
+    User user, {
+    bool promptModeAfterProfile = false,
+  }) async {
     if (!user.emailVerified) {
       _flowState = AuthFlowState.needsEmailVerification;
       notifyListeners();
@@ -124,8 +129,9 @@ class AuthProvider extends ChangeNotifier {
       if (profile == null || !profile.profileCompleted) {
         _flowState = AuthFlowState.needsProfileCompletion;
       } else {
-        final modeAlreadySelected =
-            await _localStorage.isModeSelectedForUser(user.uid);
+        final modeAlreadySelected = await _localStorage.isModeSelectedForUser(
+          user.uid,
+        );
         if (promptModeAfterProfile || !modeAlreadySelected) {
           _flowState = AuthFlowState.needsModeSelection;
         } else {
@@ -173,10 +179,11 @@ class AuthProvider extends ChangeNotifier {
     required String fullName,
     required String email,
     required String password,
+    required String paymentPlatform,
+    required String paymentNumber,
   }) async {
     if (!firebaseReady) {
-      _errorMessage =
-          'Firebase is not configured yet. Run flutterfire configure to connect project mehru-c8794.';
+      _errorMessage = 'Firebase is not configured yet. Run flutterfire configure to connect project mehru-c8794.';
       notifyListeners();
       return false;
     }
@@ -196,6 +203,7 @@ class AuthProvider extends ChangeNotifier {
           fullName: fullName,
           email: email,
           termsAcceptedAt: DateTime.now(),
+          paymentAccount: (platform: paymentPlatform, number: paymentNumber),
         );
         _firebaseUser = user;
         _startResendCooldown();
@@ -210,13 +218,9 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  Future<bool> signIn({
-    required String email,
-    required String password,
-  }) async {
+  Future<bool> signIn({required String email, required String password}) async {
     if (!firebaseReady) {
-      _errorMessage =
-          'Firebase is not configured yet. Run flutterfire configure to connect project mehru-c8794.';
+      _errorMessage = 'Firebase is not configured yet. Run flutterfire configure to connect project mehru-c8794.';
       notifyListeners();
       return false;
     }
@@ -244,8 +248,7 @@ class AuthProvider extends ChangeNotifier {
 
   Future<bool> sendPasswordReset(String email) async {
     if (!firebaseReady) {
-      _errorMessage =
-          'Firebase is not configured yet. Run flutterfire configure to connect project mehru-c8794.';
+      _errorMessage = 'Firebase is not configured yet. Run flutterfire configure to connect project mehru-c8794.';
       notifyListeners();
       return false;
     }
@@ -292,8 +295,7 @@ class AuthProvider extends ChangeNotifier {
         await _syncUserState(user);
         return true;
       } else {
-        _infoMessage =
-            'Email is not verified yet. Open the verification link in your inbox, then tap Check status again.';
+        _infoMessage = 'Email is not verified yet. Open the verification link in your inbox, then tap Check status again.';
         return false;
       }
     } catch (e) {
@@ -349,9 +351,10 @@ class AuthProvider extends ChangeNotifier {
     try {
       // Never persist activeMode='lender' before lender registration is complete.
       final effectiveMode =
-          (mode == AccountMode.lender && !(_userProfile?.lenderEnabled ?? false))
-              ? AccountMode.customer
-              : mode;
+          (mode == AccountMode.lender &&
+              !(_userProfile?.lenderEnabled ?? false))
+          ? AccountMode.customer
+          : mode;
       _pendingLenderOnboarding =
           mode == AccountMode.lender && !(_userProfile?.lenderEnabled ?? false);
       _pendingStyleQuestionnaire = !_pendingLenderOnboarding;

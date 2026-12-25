@@ -1,12 +1,12 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 
-import '../core/constants/app_constants.dart';
 
 import '../models/marketplace_filter.dart';
 import '../models/outfit.dart';
 import '../models/style_preferences.dart';
 import '../repositories/catalogue_repository.dart';
+import '../services/catalogue_service.dart';
 import '../services/local_storage_service.dart';
 
 /// ViewModel for Customer Home discovery and Explore search/filtering.
@@ -34,6 +34,7 @@ class MarketplaceProvider extends ChangeNotifier {
   bool _hasMoreExplore = false;
   bool _isExploreLoading = false;
   bool _isLoadingMore = false;
+  int _exploreRequest = 0;
   String? _exploreError;
   MarketplaceFilter _filter = const MarketplaceFilter();
   List<String> _recentSearches = const [];
@@ -114,7 +115,7 @@ class MarketplaceProvider extends ChangeNotifier {
       _recentlyAdded = recentPage.outfits.take(8).toList();
       _recommended = _repository
           .sortOutfits(
-            recentPage.outfits,
+            recentPage.outfits.where((outfit) => outfit.rentalEnabled).toList(),
             MarketplaceSort.recommended,
             stylePreferences: stylePreferences,
             customerCity: customerCity,
@@ -131,7 +132,9 @@ class MarketplaceProvider extends ChangeNotifier {
           ),
           pageSize: 8,
         );
-        _nearby = nearbyPage.outfits;
+        _nearby = nearbyPage.outfits
+            .where((outfit) => outfit.rentalEnabled)
+            .toList();
       } else {
         _nearby = const [];
       }
@@ -163,16 +166,12 @@ class MarketplaceProvider extends ChangeNotifier {
     String? uid,
     bool resetPagination = true,
   }) async {
+    final request = ++_exploreRequest;
     if (newFilter != null) {
       _filter = newFilter;
     }
-
-    if (uid != null && _filter.searchQuery.trim().isNotEmpty) {
-      _recentSearches = await _localStorage.saveRecentSearch(
-        uid,
-        _filter.searchQuery,
-      );
-    }
+    final filter = _filter;
+    _isLoadingMore = false;
 
     if (!firebaseReady) {
       _rawExploreOutfits = const [];
@@ -191,19 +190,50 @@ class MarketplaceProvider extends ChangeNotifier {
     }
 
     try {
-      final page = await _repository.fetchPublishedPage(
-        filter: _filter,
-        pageSize: AppConstants.marketplacePageSize,
-      );
+      if (uid != null && filter.searchQuery.trim().isNotEmpty) {
+        final searches = await _localStorage.saveRecentSearch(
+          uid,
+          filter.searchQuery,
+        );
+        if (request != _exploreRequest) return;
+        _recentSearches = searches;
+      }
+      final page = await _fetchMatchingPage(filter, request);
+      if (request != _exploreRequest) return;
       _rawExploreOutfits = page.outfits;
       _lastExploreDoc = page.lastDocument;
       _hasMoreExplore = page.hasMore;
     } catch (e) {
-      debugPrint('Marketplace catalogue: $e');
-      _exploreError = 'Could not load outfits. Please try again.';
+      if (request == _exploreRequest) {
+        debugPrint('Marketplace catalogue: $e');
+        _exploreError = 'Could not load outfits. Please try again.';
+      }
     } finally {
-      _isExploreLoading = false;
-      notifyListeners();
+      if (request == _exploreRequest) {
+        _isExploreLoading = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<OutfitPageResult> _fetchMatchingPage(
+    MarketplaceFilter filter,
+    int request, {
+    DocumentSnapshot<Map<String, dynamic>>? startAfter,
+  }) async {
+    var cursor = startAfter;
+    while (true) {
+      final page = await _repository.fetchPublishedPage(
+        filter: filter,
+        startAfter: cursor,
+      );
+      if (request != _exploreRequest ||
+          !page.hasMore ||
+          page.lastDocument == null ||
+          _repository.applyClientFilters(page.outfits, filter).isNotEmpty) {
+        return page;
+      }
+      cursor = page.lastDocument;
     }
   }
 
@@ -216,15 +246,17 @@ class MarketplaceProvider extends ChangeNotifier {
       return;
     }
 
+    final request = _exploreRequest;
     _isLoadingMore = true;
     notifyListeners();
 
     try {
-      final page = await _repository.fetchPublishedPage(
-        filter: _filter,
+      final page = await _fetchMatchingPage(
+        _filter,
+        request,
         startAfter: _lastExploreDoc,
-        pageSize: AppConstants.marketplacePageSize,
       );
+      if (request != _exploreRequest) return;
       final existingIds = _rawExploreOutfits.map((o) => o.id).toSet();
       final additions = page.outfits
           .where((o) => !existingIds.contains(o.id))
@@ -233,11 +265,15 @@ class MarketplaceProvider extends ChangeNotifier {
       _lastExploreDoc = page.lastDocument;
       _hasMoreExplore = page.hasMore;
     } catch (e) {
-      debugPrint('Marketplace catalogue: $e');
-      _exploreError = 'Could not load outfits. Please try again.';
+      if (request == _exploreRequest) {
+        debugPrint('Marketplace catalogue: $e');
+        _exploreError = 'Could not load outfits. Please try again.';
+      }
     } finally {
-      _isLoadingMore = false;
-      notifyListeners();
+      if (request == _exploreRequest) {
+        _isLoadingMore = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -246,6 +282,9 @@ class MarketplaceProvider extends ChangeNotifier {
   }
 
   void resetLocalState() {
+    _exploreRequest++;
+    _isExploreLoading = false;
+    _isLoadingMore = false;
     _recentlyAdded = const [];
     _recommended = const [];
     _nearby = const [];

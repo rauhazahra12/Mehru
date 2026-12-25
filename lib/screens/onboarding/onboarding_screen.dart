@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import '../../core/theme/mehru_colors.dart';
 import '../../core/theme/mehru_typography.dart';
 import '../../providers/onboarding_provider.dart';
@@ -27,10 +28,7 @@ class _OnboardingSlideData {
 /// 2. Gul — AI-powered personal stylist
 /// 3. Earning money by lending outfits
 class OnboardingScreen extends StatefulWidget {
-  const OnboardingScreen({
-    super.key,
-    this.onLoginTap,
-  });
+  const OnboardingScreen({super.key, this.onLoginTap});
 
   final VoidCallback? onLoginTap;
 
@@ -46,24 +44,21 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     _OnboardingSlideData(
       stepLabel: '0 1  /  0 3',
       title: 'Dress for the\noccasion.',
-      description:
-          'Discover extraordinary Pakistani occasionwear from independent boutiques and verified outfit owners across your city.',
+      description: 'Discover extraordinary Pakistani occasionwear from independent boutiques and verified outfit owners across your city.',
       icon: Icons.checkroom_outlined,
       accentTag: 'CURATED RENTALS',
     ),
     _OnboardingSlideData(
       stepLabel: '0 2  /  0 3',
       title: 'Meet Gul,\nyour AI stylist.',
-      description:
-          'Get personal look planning, dupatta and jewellery pairing, and measurement-based fit guidance tailored to real available outfits.',
+      description: 'Get personal look planning, dupatta and jewellery pairing, and measurement-based fit guidance tailored to real available outfits.',
       icon: Icons.auto_awesome_outlined,
       accentTag: 'GUL · PERSONAL STYLIST',
     ),
     _OnboardingSlideData(
       stepLabel: '0 3  /  0 3',
       title: 'Make it yours.\nThen pass it on.',
-      description:
-          'List occasionwear from your wardrobe or boutique, manage rental dates with confidence, and earn from every celebration.',
+      description: 'List occasionwear from your wardrobe or boutique, manage rental dates with confidence, and earn from every celebration.',
       icon: Icons.diamond_outlined,
       accentTag: 'LEND & EARN',
     ),
@@ -130,69 +125,79 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     final slide = _slides[index];
                     return LayoutBuilder(
                       builder: (context, constraints) {
-                        final archHeight =
-                            (constraints.maxHeight * 0.44).clamp(180.0, 290.0);
+                        final archHeight = (constraints.maxHeight * 0.44).clamp(
+                          180.0,
+                          290.0,
+                        );
                         final archWidth = archHeight * 0.78;
-                        return Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            MehruArchFrame(
-                              width: archWidth,
-                              height: archHeight,
-                              borderColor: MehruColors.rose,
-                              backgroundColor: MehruColors.blushLight,
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Container(
-                                    width: 68,
-                                    height: 68,
-                                    decoration: BoxDecoration(
-                                      color: MehruColors.surface,
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: MehruColors.blush,
+                        return SingleChildScrollView(
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minHeight: constraints.maxHeight,
+                            ),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                MehruArchFrame(
+                                  width: archWidth,
+                                  height: archHeight,
+                                  borderColor: MehruColors.rose,
+                                  backgroundColor: MehruColors.blushLight,
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Container(
+                                        width: 68,
+                                        height: 68,
+                                        decoration: BoxDecoration(
+                                          color: MehruColors.surface,
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: MehruColors.blush,
+                                          ),
+                                        ),
+                                        child: Icon(
+                                          slide.icon,
+                                          size: 32,
+                                          color: MehruColors.wine,
+                                        ),
                                       ),
-                                    ),
-                                    child: Icon(
-                                      slide.icon,
-                                      size: 32,
-                                      color: MehruColors.wine,
-                                    ),
+                                      const SizedBox(height: 16),
+                                      Text(
+                                        slide.accentTag,
+                                        textAlign: TextAlign.center,
+                                        style: MehruTypography.eyebrow(
+                                          color: MehruColors.wine,
+                                        ).copyWith(fontSize: 10),
+                                      ),
+                                    ],
                                   ),
-                                  const SizedBox(height: 16),
-                                  Text(
-                                    slide.accentTag,
+                                ),
+                                const SizedBox(height: 28),
+                                Text(
+                                  slide.stepLabel,
+                                  style: MehruTypography.eyebrow(),
+                                ),
+                                const SizedBox(height: 10),
+                                Text(
+                                  slide.title,
+                                  textAlign: TextAlign.center,
+                                  style: MehruTypography.displayMedium(),
+                                ),
+                                const SizedBox(height: 12),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                  ),
+                                  child: Text(
+                                    slide.description,
                                     textAlign: TextAlign.center,
-                                    style: MehruTypography.eyebrow(
-                                      color: MehruColors.wine,
-                                    ).copyWith(fontSize: 10),
+                                    style: MehruTypography.bodyLarge(),
                                   ),
-                                ],
-                              ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(height: 28),
-                            Text(
-                              slide.stepLabel,
-                              style: MehruTypography.eyebrow(),
-                            ),
-                            const SizedBox(height: 10),
-                            Text(
-                              slide.title,
-                              textAlign: TextAlign.center,
-                              style: MehruTypography.displayMedium(),
-                            ),
-                            const SizedBox(height: 12),
-                            Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 8),
-                              child: Text(
-                                slide.description,
-                                textAlign: TextAlign.center,
-                                style: MehruTypography.bodyLarge(),
-                              ),
-                            ),
-                          ],
+                          ),
                         );
                       },
                     );

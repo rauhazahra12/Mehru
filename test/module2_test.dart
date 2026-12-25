@@ -7,9 +7,11 @@ import 'package:mehru/models/lender_profile.dart';
 import 'package:mehru/models/user_measurements.dart';
 import 'package:mehru/models/user_profile.dart';
 import 'package:mehru/providers/auth_provider.dart';
+import 'package:mehru/providers/inventory_provider.dart';
 import 'package:mehru/providers/lender_provider.dart';
 import 'package:mehru/providers/marketplace_provider.dart';
 import 'package:mehru/providers/profile_provider.dart';
+import 'package:mehru/providers/rental_provider.dart';
 import 'package:mehru/screens/navigation/main_navigation_shell.dart';
 import 'package:provider/provider.dart';
 
@@ -146,17 +148,19 @@ void main() {
             ChangeNotifierProvider<MarketplaceProvider>(
               create: (_) => MarketplaceProvider(),
             ),
+            Provider<InventoryProvider>(create: (_) => InventoryProvider()),
+            Provider<RentalProvider>(create: (_) => RentalProvider()),
           ],
           child: const MaterialApp(home: MainNavigationShell()),
         ),
       );
 
-      expect(find.text('Studio'), findsOneWidget);
-      expect(find.text('Listings'), findsOneWidget);
-      expect(find.text('Rentals'), findsOneWidget);
-      expect(find.text('Chats'), findsOneWidget);
-      expect(find.text('Profile'), findsOneWidget);
-      expect(find.text('Explore'), findsNothing);
+      final nav = tester.widget<BottomNavigationBar>(
+        find.byType(BottomNavigationBar),
+      );
+      expect(nav.items.map((item) => item.label), [
+        'Studio', 'Listings', 'Rentals', 'Chats', 'Profile',
+      ]);
     });
   });
 }

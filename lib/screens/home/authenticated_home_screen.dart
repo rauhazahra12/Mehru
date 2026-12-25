@@ -70,7 +70,7 @@ class AuthenticatedHomeScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'M E H R U   T R U S T   P R O F I L E',
+                      'Trust profile',
                       style: MehruTypography.eyebrow(
                         color: MehruColors.blush,
                       ),
@@ -84,7 +84,7 @@ class AuthenticatedHomeScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'Your email is verified and your personal profile is complete. Future modules will add the occasionwear marketplace, Gul stylist, and lender studio.',
+                      'Your email is verified and your profile is complete.',
                       style: MehruTypography.bodyMedium(
                         color: MehruColors.blush.withValues(alpha: 0.9),
                       ),
@@ -97,7 +97,7 @@ class AuthenticatedHomeScreen extends StatelessWidget {
                 const MehruStatusBanner(
                   type: MehruBannerType.info,
                   message:
-                      'Lender mode is selected. Listing publication remains locked until Lender Registration is completed in Module 2.',
+                      'Complete lender registration to publish outfit listings.',
                 ),
                 const SizedBox(height: 18),
               ],
@@ -145,7 +145,7 @@ class AuthenticatedHomeScreen extends StatelessWidget {
                       label: 'Lender Listings',
                       value: lenderEnabled
                           ? 'Enabled'
-                          : 'Pending Module 2 Registration',
+                          : 'Registration pending',
                     ),
                   ],
                 ),

@@ -1,8 +1,11 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
+
+import 'firestore_photo_service.dart';
 
 abstract interface class ImageStorageService {
   bool get isConfigured;
@@ -24,7 +27,9 @@ class AuthenticatedImageStorage implements ImageStorageService {
   );
 
   @override
-  bool get isConfigured =>
+  bool get isConfigured => true;
+
+  bool get _hasEndpoint =>
       _endpoint?.scheme == 'https' && _endpoint!.host.isNotEmpty;
 
   @override
@@ -35,8 +40,18 @@ class AuthenticatedImageStorage implements ImageStorageService {
     required String contentType,
     required void Function(double) onProgress,
   }) async {
-    if (!isConfigured) throw StateError('Image uploads are unavailable.');
-    final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) throw StateError('Sign in again to upload photographs.');
+    if (!_hasEndpoint) {
+      final photo = FirestorePhotoService.outfit(user.uid, outfitId, photoId);
+      final batch = FirebaseFirestore.instance.batch();
+      FirestorePhotoService.writeParts(photo, bytes, batch.set);
+      await batch.commit();
+      onProgress(1);
+      return FirestorePhotoService.outfitReference(photo);
+    }
+
+    final token = await user.getIdToken();
     if (token == null) throw StateError('Sign in again to upload photographs.');
     final client = http.Client();
     try {

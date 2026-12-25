@@ -1,3 +1,5 @@
+import '../../widgets/agent_mascot.dart';
+
 import 'dart:collection';
 import 'dart:typed_data';
 
@@ -68,11 +70,12 @@ class _GulScreenState extends State<GulScreen> {
       final photo = await pickPrivatePhoto();
       if (photo != null && mounted) setState(() => _photo = photo);
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         showMessage(
           context,
           actionError(e, 'Could not select this photograph.'),
         );
+      }
     }
   }
 
@@ -137,10 +140,11 @@ class _GulScreenState extends State<GulScreen> {
       try {
         await _repo.storeConversation(thread, turns, owner);
       } catch (_) {
-        if (mounted)
+        if (mounted) {
           setState(
             () => _error = 'This conversation could not be saved. The response is still visible here.',
           );
+        }
       }
     } catch (e) {
       if (!mounted) return;
@@ -172,15 +176,18 @@ class _GulScreenState extends State<GulScreen> {
         builder: (context) => FutureBuilder<List<RentalBooking>>(
           future: future,
           builder: (context, snapshot) {
-            if (snapshot.hasError)
+            if (snapshot.hasError) {
               return const Center(child: Text('Could not load your rentals.'));
-            if (!snapshot.hasData)
+            }
+            if (!snapshot.hasData) {
               return const Center(child: CircularProgressIndicator());
+            }
             final rentals = snapshot.data!;
-            if (rentals.isEmpty)
+            if (rentals.isEmpty) {
               return const Center(
                 child: Text('You have no rental requests yet.'),
               );
+            }
             return ListView(
               children: [
                 const ListTile(title: Text('Choose a rental')),
@@ -206,8 +213,9 @@ class _GulScreenState extends State<GulScreen> {
         _draft.text = 'Explain the status and next steps for this rental.';
       });
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         showMessage(context, actionError(e, 'Could not open your rentals.'));
+      }
     }
   }
 
@@ -220,14 +228,16 @@ class _GulScreenState extends State<GulScreen> {
           'Save this look?',
           'Add $title to your private saved looks.',
         ) ||
-        !mounted)
+        !mounted) {
       return;
+    }
     try {
       await _repo.saveLook(title, rows);
       if (mounted) showMessage(context, 'Look saved.');
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         showMessage(context, actionError(e, 'Could not save this look.'));
+      }
     }
   }
 
@@ -242,12 +252,14 @@ class _GulScreenState extends State<GulScreen> {
         child: StreamBuilder<QuerySnapshot<GulData>>(
           stream: source,
           builder: (context, snapshot) {
-            if (snapshot.hasError)
+            if (snapshot.hasError) {
               return const Center(
                 child: Text('Could not load your Gul library.'),
               );
-            if (!snapshot.hasData)
+            }
+            if (!snapshot.hasData) {
               return const Center(child: CircularProgressIndicator());
+            }
             final docs = snapshot.data!.docs;
             return ListView(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
@@ -310,8 +322,9 @@ class _GulScreenState extends State<GulScreen> {
       sheet,
       looks ? 'Delete saved look?' : 'Delete conversation?',
       'This entry will be removed from your private Gul library.',
-    ))
+    )) {
       return;
+    }
     try {
       if (looks) {
         await _repo.deleteLook(doc);
@@ -320,8 +333,9 @@ class _GulScreenState extends State<GulScreen> {
         if (mounted && _thread == doc) _newConversation();
       }
     } catch (e) {
-      if (sheet.mounted)
+      if (sheet.mounted) {
         showMessage(sheet, actionError(e, 'Could not delete this entry.'));
+      }
     }
   }
 
@@ -346,15 +360,10 @@ class _GulScreenState extends State<GulScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              [
-                if (event != null) event,
-                RentalDate.label(row['day'] as int),
-              ].join(' · '),
+              [?event, RentalDate.label(row['day'] as int)].join(' · '),
               style: MehruTypography.eyebrow(),
             ),
-            Text(
-              '${pkr(row['rental'] as int)} rental · ${pkr(row['deposit'] as int)} refundable deposit',
-            ),
+            Text('${pkr(row['rental'] as int)} rental'),
             if (start != end)
               Text(
                 'Rental window · ${RentalDate.label(start)} to ${RentalDate.label(end)}',
@@ -376,7 +385,7 @@ class _GulScreenState extends State<GulScreen> {
                   ),
                 );
                 final outfit = snapshot.data;
-                if (outfit == null)
+                if (outfit == null) {
                   return ListTile(
                     contentPadding: EdgeInsets.zero,
                     title: Text('${row['title']}'),
@@ -386,6 +395,7 @@ class _GulScreenState extends State<GulScreen> {
                           : 'This listing is currently unavailable.',
                     ),
                   );
+                }
                 return Wrap(
                   spacing: 14,
                   runSpacing: 8,
@@ -448,20 +458,36 @@ class _GulScreenState extends State<GulScreen> {
         Text('Collection · ${data['collection']}'),
         Text('Return · ${data['return']}'),
         Text('Rental · ${pkr(data['rental'] as int)}'),
-        Text('Refundable deposit · ${pkr(data['deposit'] as int)}'),
-        Text(
-          'Mehru · ${pkr(data['commission'] as int)} · ${data['commissionStatus']}',
-        ),
-        Text(
-          'Lender · ${pkr(data['lenderAmount'] as int)} · ${data['lenderStatus']}',
-        ),
+        if ((data['deposit'] as int? ?? 0) > 0)
+          Text('Refundable deposit · ${pkr(data['deposit'] as int)}'),
+        if (data['centralPayment'] == true) ...[
+          Text(
+            'Single Easypaisa payment to Mehru · ${pkr(data['total'] as int)} · ${data['paymentStatus']}',
+          ),
+          if (data['depositRefundStatus'] case final String status)
+            Text(
+              'Deposit refund · ${switch (status) {
+                'sent' => 'Recorded',
+                'received' => 'Acknowledged',
+                _ => 'None due',
+              }}',
+            ),
+        ] else ...[
+          Text(
+            'Historical Mehru payment · ${pkr(data['commission'] as int)} · ${data['commissionStatus']}',
+          ),
+          Text(
+            'Historical lender payment · ${pkr(data['lenderAmount'] as int)} · ${data['lenderStatus']}',
+          ),
+        ],
         if (data['commissionReason'] case final String reason)
           Text('Mehru rejection reason · $reason'),
         if (data['lenderReason'] case final String reason)
           Text('Lender rejection reason · $reason'),
         if (data['hasSettlement'] == true) ...[
           Text('Agreed charges · ${pkr(data['charges'] as int)}'),
-          Text('Deposit deduction · ${pkr(data['deduction'] as int)}'),
+          if ((data['deduction'] as int? ?? 0) > 0)
+            Text('Deposit deduction · ${pkr(data['deduction'] as int)}'),
           Text('Refund · ${pkr(data['refund'] as int)}'),
           Text('Outstanding · ${pkr(data['outstanding'] as int)}'),
         ],
@@ -478,6 +504,8 @@ class _GulScreenState extends State<GulScreen> {
                 'missingAccessories',
                 'cancellation',
                 'generalTerms',
+                'payment',
+                'payout',
               ])
                 if (agreement[key] case final String value
                     when value.isNotEmpty)
@@ -502,14 +530,7 @@ class _GulScreenState extends State<GulScreen> {
     final user = turn['role'] == 'user';
     final cards = _maps(turn['cards']);
     final plan = turn['plan'] == true;
-    final rent = cards.fold<int>(
-      0,
-      (sum, item) => sum + (item['rental'] as int),
-    );
-    final deposit = cards.fold<int>(
-      0,
-      (sum, item) => sum + (item['deposit'] as int),
-    );
+    final rent = cards.fold<int>(0, (su, item) => su + (item['rental'] as int));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -538,7 +559,6 @@ class _GulScreenState extends State<GulScreen> {
             'Combined rental · ${pkr(rent)}',
             style: MehruTypography.titleMedium(),
           ),
-          Text('Refundable deposits · ${pkr(deposit)}'),
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
@@ -597,7 +617,11 @@ class _GulScreenState extends State<GulScreen> {
                           padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
                           children: [
                             if (_turns.isEmpty) ...[
-                              _GulMascot(thinking: _thinking),
+                              AgentMascot(
+                                thinking: _thinking,
+                                name: 'Gul',
+                                asset: 'assets/gul.png',
+                              ),
                               Text(
                                 'Your AI Stylist',
                                 textAlign: TextAlign.center,
@@ -765,76 +789,4 @@ class _GulScreenState extends State<GulScreen> {
           : const Center(child: Text('Verify your email to use Gul.')),
     );
   }
-}
-
-class _GulMascot extends StatefulWidget {
-  const _GulMascot({required this.thinking});
-  final bool thinking;
-  @override
-  State<_GulMascot> createState() => _GulMascotState();
-}
-
-class _GulMascotState extends State<_GulMascot> with TickerProviderStateMixin {
-  late final _float = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 2100),
-  )..repeat(reverse: true);
-  late final _greeting = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 760),
-  )..forward();
-
-  @override
-  void dispose() {
-    _float.dispose();
-    _greeting.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    label: widget.thinking ? 'Gul is thinking' : 'Gul, the flower mascot',
-    child: AnimatedBuilder(
-      animation: Listenable.merge([_float, _greeting]),
-      child: ClipOval(
-        child: Image.asset(
-          'assets/gul.png',
-          width: 146,
-          height: 152,
-          fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => const Icon(
-            Icons.local_florist,
-            color: MehruColors.rose,
-            size: 120,
-          ),
-        ),
-      ),
-      builder: (context, child) {
-        final reduce = MediaQuery.disableAnimationsOf(context);
-        final lift = reduce
-            ? 0.0
-            : Curves.easeInOut.transform(_float.value) * 7;
-        final scale = reduce
-            ? 1.0
-            : 0.88 + 0.12 * Curves.easeOutBack.transform(_greeting.value);
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 19),
-          child: Column(
-            children: [
-              Transform.translate(
-                offset: Offset(0, -lift),
-                child: Transform.scale(
-                  scale: widget.thinking && !reduce
-                      ? scale + _float.value * 0.035
-                      : scale,
-                  child: child,
-                ),
-              ),
-              if (widget.thinking) const Text('Gul is thinking…'),
-            ],
-          ),
-        );
-      },
-    ),
-  );
 }

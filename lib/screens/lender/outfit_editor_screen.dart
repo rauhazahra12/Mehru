@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -8,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/mehru_typography.dart';
 import '../../core/utils/photo_format.dart';
+import '../../services/firestore_photo_service.dart';
 import '../../models/lender_profile.dart';
 import '../../models/outfit.dart';
 import '../../models/rental_payment.dart';
@@ -20,13 +19,23 @@ import '../../widgets/rental_ui.dart';
 import '../marketplace/outfit_preview_screen.dart';
 
 class OutfitEditorScreen extends StatefulWidget {
-  const OutfitEditorScreen({super.key, required this.lender, this.outfit});
+  const OutfitEditorScreen({
+    super.key,
+    required this.lender,
+    this.outfit,
+    this.mehrDraft,
+    this.mehrPhoto,
+  });
   final LenderProfile lender;
   final Outfit? outfit;
+  final Map<String, dynamic>? mehrDraft;
+  final Uint8List? mehrPhoto;
 
   @override
   State<OutfitEditorScreen> createState() => _OutfitEditorScreenState();
 }
+
+enum _PhotoAction { cover, remove }
 
 class _Photo {
   _Photo(this.id, {this.url, this.bytes, this.contentType});
@@ -44,17 +53,17 @@ class _OutfitEditorScreenState extends State<OutfitEditorScreen> {
   final _fields = <String, TextEditingController>{};
   final _photos = <_Photo>[];
   static const _measurements = {
+    'shoulderWidth': 'Shoulder',
     'bust': 'Chest / bust',
     'waist': 'Waist',
     'hips': 'Hips',
-    'shoulderWidth': 'Shoulder width',
-    'sleeveLength': 'Sleeve length',
+    'sleeveLength': 'Sleeve',
     'outfitLength': 'Outfit length',
   };
   late final InventoryProvider _inventory;
   late final String _id;
   late String _category, _size, _condition;
-  late MeasurementUnit _unit;
+  late final MeasurementUnit _unit;
   bool _busy = false;
   final _occasions = <String>{};
 
@@ -64,26 +73,48 @@ class _OutfitEditorScreenState extends State<OutfitEditorScreen> {
     _inventory = context.read<InventoryProvider>();
     final o = widget.outfit;
     final l = widget.lender;
+    final draft = o == null ? widget.mehrDraft : null;
     _id = o?.id ?? _inventory.repository.newId();
-    _category = o?.category ?? AppConstants.browseCategories.first;
+    _category =
+        o?.category ??
+        (draft?['category'] as String?) ??
+        AppConstants.browseCategories.first;
     _size = o?.standardSize ?? AppConstants.standardClothingSizes[2];
     _condition = o?.condition ?? 'Gently Worn';
     _unit = MeasurementUnit.fromString(
       o?.measurements['unit']?.toString() ?? 'cm',
     );
-    _occasions.addAll(o?.occasions ?? []);
+    _occasions.addAll(
+      o?.occasions ??
+          (draft?['occasions'] as List?)?.whereType<String>().where(
+            AppConstants.browseOccasions.contains,
+          ) ??
+          [],
+    );
+    if (widget.mehrPhoto case final Uint8List bytes when draft != null) {
+      final type = photoContentType(bytes);
+      if (type != null) {
+        _photos.add(
+          _Photo(
+            _inventory.repository.newId(),
+            bytes: bytes,
+            contentType: type,
+          ),
+        );
+      }
+    }
     final values = {
-      'title': o?.title,
-      'description': o?.description,
-      'colors': o?.colors.join(', '),
+      'title': o?.title ?? draft?['title'],
+      'description': o?.description ?? draft?['description'],
+      'colors': o?.colors.join(', ') ?? (draft?['colors'] as List?)?.join(', '),
       'fabric': o?.fabric,
-      'embellishment': o?.embellishment,
-      'style': o?.styleTags.join(', '),
+      'embellishment': o?.embellishment ?? draft?['embellishment'],
+      'style':
+          o?.styleTags.join(', ') ?? (draft?['styleTags'] as List?)?.join(', '),
       'accessories': o?.includedAccessories.join(', '),
       'stretch': o?.fabricStretch,
       'fit': o?.fitDescription,
       'price': o?.rentalPricePkr,
-      'deposit': o?.securityDepositPkr ?? 0,
       'duration': o?.rentalDurationDays ?? 3,
       'extra': o?.additionalDailyRatePkr,
       'late': o?.dailyLateFeePkr ?? 0,
@@ -100,6 +131,16 @@ class _OutfitEditorScreenState extends State<OutfitEditorScreen> {
         text: entry.value?.toString() ?? '',
       );
     }
+    for (final key in _measurements.keys) {
+      final saved = double.tryParse(_value(key));
+      for (final unit in MeasurementUnit.values) {
+        _fields[_measurementKey(key, unit)] = TextEditingController(
+          text: _measurementText(
+            saved == null ? null : _convertMeasurement(saved, _unit, unit),
+          ),
+        );
+      }
+    }
     if (o != null) {
       for (final url in {
         if (o.primaryImageUrl != null) o.primaryImageUrl!,
@@ -108,8 +149,9 @@ class _OutfitEditorScreenState extends State<OutfitEditorScreen> {
         _photos.add(_Photo(url, url: url));
       }
     }
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       _recoverPhotos();
+    }
   }
 
   Future<void> _recoverPhotos() async {
@@ -165,10 +207,9 @@ class _OutfitEditorScreenState extends State<OutfitEditorScreen> {
       measurements: {
         'unit': _unit.shortLabel,
         for (final key in _measurements.keys)
-          if (double.tryParse(_value(key)) case final value?) key: value,
+          key: ?double.tryParse(_value(key)),
       },
       rentalPricePkr: _number('price') ?? 0,
-      securityDepositPkr: _number('deposit') ?? 0,
       rentalDurationDays: _number('duration'),
       additionalDailyRatePkr: _number('extra'),
       dailyLateFeePkr: _number('late'),
@@ -216,7 +257,8 @@ class _OutfitEditorScreenState extends State<OutfitEditorScreen> {
     var skipped = false;
     for (final file in files) {
       if (!mounted) return;
-      if (_photos.length >= 6 || await file.length() > 8 * 1024 * 1024) {
+      if (_photos.length >= 6 ||
+          await file.length() > FirestorePhotoService.maxBytes) {
         skipped = true;
         continue;
       }
@@ -237,11 +279,12 @@ class _OutfitEditorScreenState extends State<OutfitEditorScreen> {
         ),
       );
     }
-    if (skipped && mounted)
+    if (skipped && mounted) {
       showMessage(
         context,
-        'Choose up to six JPEG, PNG or WebP photographs under 8 MB each.',
+        'Choose up to six JPEG, PNG or WebP photographs under 6 MB each.',
       );
+    }
   }
 
   Future<void> _upload() async {
@@ -273,6 +316,7 @@ class _OutfitEditorScreenState extends State<OutfitEditorScreen> {
   }
 
   bool _commissionAccepted = false;
+  bool _detailsConfirmed = false;
 
   Future<void> _save(OutfitStatus status) async {
     FocusScope.of(context).unfocus();
@@ -283,17 +327,26 @@ class _OutfitEditorScreenState extends State<OutfitEditorScreen> {
     final outfit = _outfit(status);
     try {
       if (status == OutfitStatus.published) {
-        if (!_commissionAccepted) throw StateError('Acknowledge the commission policy before publishing.');
-        if (_photos.any((p) => p.url == null))
+        if (widget.mehrDraft != null && !_detailsConfirmed) {
+          throw StateError('Confirm the garment details before publishing.');
+        }
+        if (!_commissionAccepted) {
+          throw StateError(
+            'Acknowledge the commission policy before publishing.',
+          );
+        }
+        if (_photos.any((p) => p.url == null)) {
           throw StateError('Upload all selected photographs first.');
+        }
         InventoryRepository.validatePublication(outfit);
         if (widget.outfit?.isPublished != true &&
             !await confirmAction(
               context,
               'Publish outfit?',
-              'Your listing will be visible in the marketplace.',
-            ))
+              'Confirm that photos, measurements, fabric, condition and any brand or original price claims are accurate before making the listing visible.',
+            )) {
           return;
+        }
       }
       if (_photos.any((p) => p.url == null) &&
           status != OutfitStatus.published) {
@@ -302,12 +355,17 @@ class _OutfitEditorScreenState extends State<OutfitEditorScreen> {
               context,
               'Save draft?',
               'Only uploaded photographs will be saved.',
-            ))
+            )) {
           return;
+        }
       }
       if (!mounted) return;
       setState(() => _busy = true);
-      await _inventory.repository.save(outfit, previous: widget.outfit, commissionAccepted: _commissionAccepted);
+      await _inventory.repository.save(
+        outfit,
+        previous: widget.outfit,
+        commissionAccepted: _commissionAccepted,
+      );
       if (!mounted) return;
       showMessage(
         context,
@@ -316,11 +374,12 @@ class _OutfitEditorScreenState extends State<OutfitEditorScreen> {
       Navigator.pop(context);
     } catch (error) {
       debugPrint('Saving outfit: $error');
-      if (mounted)
+      if (mounted) {
         showMessage(
           context,
           actionError(error, 'Could not save your listing. Try again.'),
         );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -331,7 +390,6 @@ class _OutfitEditorScreenState extends State<OutfitEditorScreen> {
     String label, {
     int? max,
     int min = 0,
-    bool decimal = false,
     int lines = 1,
     String? help,
   }) => Padding(
@@ -339,10 +397,8 @@ class _OutfitEditorScreenState extends State<OutfitEditorScreen> {
     child: TextFormField(
       controller: _fields[key],
       maxLines: lines,
-      maxLength: max == null && !decimal ? 1000 : null,
-      keyboardType: max != null || decimal
-          ? TextInputType.numberWithOptions(decimal: decimal)
-          : null,
+      maxLength: max == null ? 1000 : null,
+      keyboardType: max == null ? null : TextInputType.number,
       decoration: InputDecoration(
         labelText: label,
         helperText: help,
@@ -350,20 +406,70 @@ class _OutfitEditorScreenState extends State<OutfitEditorScreen> {
       ),
       validator: (text) {
         if (text == null || text.trim().isEmpty) return null;
-        if (decimal) {
-          final n = double.tryParse(text.trim());
-          if (n == null || !n.isFinite || n <= 0 || n > 500)
-            return 'Enter a measurement between 0 and 500.';
-        } else if (max != null) {
+        if (max != null) {
           final n = int.tryParse(text.trim());
-          if (n == null || n < min || n > max)
+          if (n == null || n < min || n > max) {
             return 'Enter a whole number from $min to $max.';
+          }
         }
         return null;
       },
     ),
   );
 
+  String _measurementKey(String key, MeasurementUnit unit) =>
+      '$key-${unit.shortLabel}';
+
+  String _measurementText(double? value) {
+    if (value == null) return '';
+    return value.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+  }
+
+  double _convertMeasurement(
+    double value,
+    MeasurementUnit from,
+    MeasurementUnit to,
+  ) {
+    if (from == to) return value;
+    return from == MeasurementUnit.inches
+        ? value * UserMeasurements.cmPerInch
+        : value / UserMeasurements.cmPerInch;
+  }
+
+  Widget _measurementInput(String key, MeasurementUnit unit) => Padding(
+    padding: const EdgeInsets.fromLTRB(3, 4, 3, 4),
+    child: TextFormField(
+      controller: _fields[_measurementKey(key, unit)],
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      decoration: const InputDecoration(
+        hintText: '—',
+        isDense: true,
+        contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 11),
+        errorMaxLines: 2,
+      ),
+      validator: (input) {
+        final text = input?.trim() ?? '';
+        if (text.isEmpty) return null;
+        final value = double.tryParse(text);
+        return value != null && value.isFinite && value > 0
+            ? null
+            : 'Enter a size';
+      },
+      onChanged: (text) {
+        final value = double.tryParse(text.trim());
+        final valid = value != null && value.isFinite && value > 0;
+        final other = unit == MeasurementUnit.inches
+            ? MeasurementUnit.centimetres
+            : MeasurementUnit.inches;
+        _fields[_measurementKey(key, other)]!.text = valid
+            ? _measurementText(_convertMeasurement(value, unit, other))
+            : '';
+        _fields[key]!.text = valid
+            ? _convertMeasurement(value, unit, _unit).toString()
+            : '';
+      },
+    ),
+  );
   Widget _select(
     String label,
     String value,
@@ -387,7 +493,8 @@ class _OutfitEditorScreenState extends State<OutfitEditorScreen> {
 
   Widget _section(String name, List<Widget> fields) => ExpansionTile(
     title: Text(name, style: MehruTypography.titleMedium()),
-    initiallyExpanded: name == 'Outfit information',
+    initiallyExpanded:
+        name == 'Outfit information' || name == 'Outfit photographs',
     maintainState: true,
     childrenPadding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
     children: fields,
@@ -409,145 +516,8 @@ class _OutfitEditorScreenState extends State<OutfitEditorScreen> {
               padding: const EdgeInsets.all(16),
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               children: [
-                _section('Outfit information', [
-                  _field('title', 'Outfit title'),
-                  _field('description', 'Description', lines: 3),
-                  _select(
-                    'Category',
-                    _category,
-                    AppConstants.browseCategories,
-                    (v) => _category = v,
-                  ),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Wrap(
-                      spacing: 8,
-                      children: {...AppConstants.browseOccasions, ..._occasions}
-                          .map(
-                            (v) => FilterChip(
-                              label: Text(v),
-                              selected: _occasions.contains(v),
-                              onSelected: (selected) => setState(() {
-                                if (selected) {
-                                  _occasions.add(v);
-                                } else {
-                                  _occasions.remove(v);
-                                }
-                              }),
-                            ),
-                          )
-                          .toList(),
-                    ),
-                  ),
-                  _field('colors', 'Colours', help: 'Separate with commas'),
-                  _field('fabric', 'Fabric'),
-                  _field('embellishment', 'Embellishment'),
-                  _field('style', 'Style tags', help: 'Separate with commas'),
-                  _select(
-                    'Condition',
-                    _condition,
-                    AppConstants.outfitConditions,
-                    (v) => _condition = v,
-                  ),
-                  _field(
-                    'accessories',
-                    'Included accessories',
-                    help: 'Separate with commas',
-                  ),
-                ]),
-                _section('Size and fit', [
-                  _select(
-                    'Standard size',
-                    _size,
-                    AppConstants.standardClothingSizes,
-                    (v) => _size = v,
-                  ),
-                  _select(
-                    'Measurement unit',
-                    _unit.displayName,
-                    MeasurementUnit.values.map((v) => v.displayName).toList(),
-                    (v) {
-                      final target = MeasurementUnit.values.firstWhere(
-                        (m) => m.displayName == v,
-                      );
-                      for (final key in _measurements.keys) {
-                        final value = UserMeasurements.convertValue(
-                          double.tryParse(_value(key)),
-                          from: _unit,
-                          to: target,
-                        );
-                        if (value != null)
-                          _fields[key]!.text = value.toString();
-                      }
-                      _unit = target;
-                    },
-                  ),
-                  for (final entry in _measurements.entries)
-                    _field(entry.key, entry.value, decimal: true),
-                  _field('stretch', 'Fabric stretch'),
-                  _field('fit', 'Fit description'),
-                  _field(
-                    'alterations',
-                    'Temporary alteration policy',
-                    lines: 2,
-                  ),
-                ]),
-                _section('Pricing and policies', [
-                  _field('price', 'Rental price (PKR)', max: 10000000, min: 1),
-                  _field(
-                    'deposit',
-                    'Refundable security deposit (PKR)',
-                    max: 10000000,
-                  ),
-                  ListenableBuilder(
-                    listenable: Listenable.merge([_fields['price']!, _fields['deposit']!]),
-                    builder: (context, _) {
-                      final rental = _number('price') ?? 0;
-                      final commission = rentalCommission(rental);
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        child: Text([
-                          'Rental price · ${pkr(rental)}',
-                          'Mehru commission (15%) · ${pkr(commission)}',
-                          'Net lender earnings (85%) · ${pkr(rental - commission)}',
-                          'Refundable deposit · ${pkr(_number('deposit') ?? 0)}',
-                        ].join('\n')),
-                      );
-                    },
-                  ),
-                  const Text(commissionPolicy),
-                  CheckboxListTile(
-                    title: const Text('I acknowledge the commission policy.'),
-                    value: _commissionAccepted,
-                    onChanged: _busy ? null : (value) => setState(() => _commissionAccepted = value == true),
-                  ),
-                  _field(
-                    'duration',
-                    'Included rental days',
-                    max: RentalDate.maxReservedDays,
-                    min: 1,
-                  ),
-                  _field(
-                    'extra',
-                    'Additional daily rental rate (PKR)',
-                    max: 10000000,
-                  ),
-                  _field(
-                    'late',
-                    'Daily late return charge (PKR)',
-                    max: 10000000,
-                  ),
-                  _field(
-                    'pickup',
-                    'Public collection and return guidance',
-                    lines: 2,
-                    help: 'Keep exact addresses in your private profile.',
-                  ),
-                  _field('cleaning', 'Cleaning requirements', lines: 2),
-                  _field('buffer', 'Cleaning buffer (days)', max: 7),
-                  _field('damage', 'Damage policy', lines: 2),
-                  _field('missing', 'Missing accessory policy', lines: 2),
-                ]),
+                _field('title', 'Outfit title'),
+                _field('price', 'Rental price (PKR)', max: 10000000, min: 1),
                 _section('Outfit photographs', [
                   if (!_inventory.images.isConfigured)
                     const Text(
@@ -579,6 +549,7 @@ class _OutfitEditorScreenState extends State<OutfitEditorScreen> {
                     physics: const NeverScrollableScrollPhysics(),
                     buildDefaultDragHandles: false,
                     itemCount: _photos.length,
+                    // ignore: deprecated_member_use
                     onReorder: (old, next) => setState(
                       () => _photos.insert(
                         next > old ? next - 1 : next,
@@ -589,6 +560,8 @@ class _OutfitEditorScreenState extends State<OutfitEditorScreen> {
                       final photo = _photos[index];
                       return ListTile(
                         key: ValueKey(photo.id),
+                        contentPadding: EdgeInsets.zero,
+                        horizontalTitleGap: 8,
                         leading: photo.bytes == null
                             ? OutfitThumbnail(photo.url)
                             : Image.memory(
@@ -616,22 +589,25 @@ class _OutfitEditorScreenState extends State<OutfitEditorScreen> {
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            if (index != 0)
-                              IconButton(
-                                tooltip: 'Set as cover',
-                                onPressed: () => setState(
-                                  () => _photos.insert(
-                                    0,
-                                    _photos.removeAt(index),
+                            PopupMenuButton<_PhotoAction>(
+                              tooltip: 'Photo options',
+                              onSelected: (action) => setState(() {
+                                final item = _photos.removeAt(index);
+                                if (action == _PhotoAction.cover) {
+                                  _photos.insert(0, item);
+                                }
+                              }),
+                              itemBuilder: (_) => [
+                                if (index != 0)
+                                  const PopupMenuItem(
+                                    value: _PhotoAction.cover,
+                                    child: Text('Set as cover'),
                                   ),
+                                const PopupMenuItem(
+                                  value: _PhotoAction.remove,
+                                  child: Text('Remove photo'),
                                 ),
-                                icon: const Icon(Icons.star_border),
-                              ),
-                            IconButton(
-                              tooltip: 'Remove',
-                              onPressed: () =>
-                                  setState(() => _photos.removeAt(index)),
-                              icon: const Icon(Icons.close),
+                              ],
                             ),
                             ReorderableDragStartListener(
                               index: index,
@@ -653,6 +629,159 @@ class _OutfitEditorScreenState extends State<OutfitEditorScreen> {
                             : 'Upload photographs',
                       ),
                     ),
+                ]),
+                _section('Outfit information', [
+                  _field('description', 'Description', lines: 3),
+                  _select(
+                    'Category',
+                    _category,
+                    AppConstants.browseCategories,
+                    (v) => _category = v,
+                  ),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: {...AppConstants.browseOccasions, ..._occasions}
+                          .map(
+                            (v) => FilterChip(
+                              label: Text(v),
+                              selected: _occasions.contains(v),
+                              onSelected: (selected) => setState(() {
+                                if (selected) {
+                                  _occasions.add(v);
+                                } else {
+                                  _occasions.remove(v);
+                                }
+                              }),
+                            ),
+                          )
+                          .toList(),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  _field('colors', 'Colours', help: 'Separate with commas'),
+                  _field('fabric', 'Fabric'),
+                  _field('embellishment', 'Embellishment'),
+                  _field('style', 'Style tags', help: 'Separate with commas'),
+                  _select(
+                    'Condition',
+                    _condition,
+                    AppConstants.outfitConditions,
+                    (v) => _condition = v,
+                  ),
+                  _field(
+                    'accessories',
+                    'Included accessories',
+                    help: 'Separate with commas',
+                  ),
+                ]),
+                _section('Size and fit', [
+                  _select(
+                    'Standard size',
+                    _size,
+                    AppConstants.standardClothingSizes,
+                    (v) => _size = v,
+                  ),
+                  const Text('Measurements are optional. Enter either unit.'),
+                  const SizedBox(height: 8),
+                  Table(
+                    columnWidths: const {
+                      0: FlexColumnWidth(1.25),
+                      1: FlexColumnWidth(),
+                      2: FlexColumnWidth(),
+                    },
+                    defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+                    children: [
+                      const TableRow(
+                        children: [
+                          Text('Measurement'),
+                          Text('Inches', textAlign: TextAlign.center),
+                          Text('cm', textAlign: TextAlign.center),
+                        ],
+                      ),
+                      for (final entry in _measurements.entries)
+                        TableRow(
+                          children: [
+                            Text(entry.value),
+                            for (final unit in MeasurementUnit.values)
+                              Semantics(
+                                label:
+                                    '${entry.value} in ${unit.displayName.toLowerCase()}',
+                                child: _measurementInput(entry.key, unit),
+                              ),
+                          ],
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  _field('stretch', 'Fabric stretch'),
+                  _field('fit', 'Fit description'),
+                  _field(
+                    'alterations',
+                    'Temporary alteration policy',
+                    lines: 2,
+                  ),
+                ]),
+                _section('Commission', [
+                  ListenableBuilder(
+                    listenable: _fields['price']!,
+                    builder: (context, _) {
+                      final rental = _number('price') ?? 0;
+                      final commission = rentalCommission(rental);
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: Text(
+                          [
+                            'Rental price · ${pkr(rental)}',
+                            'Mehru commission (15%) · ${pkr(commission)}',
+                            'Net lender earnings (85%) · ${pkr(rental - commission)}',
+                          ].join('\n'),
+                        ),
+                      );
+                    },
+                  ),
+                  const Text(commissionPolicy),
+                  CheckboxListTile(
+                    title: const Text('I acknowledge the commission policy.'),
+                    value: _commissionAccepted,
+                    onChanged: _busy
+                        ? null
+                        : (value) => setState(
+                            () => _commissionAccepted = value == true,
+                          ),
+                  ),
+                ]),
+                _section('Rental policies', [
+                  _field(
+                    'duration',
+                    'Included rental days',
+                    max: RentalDate.maxReservedDays,
+                    min: 1,
+                  ),
+                  _field(
+                    'pickup',
+                    'Public collection and return guidance',
+                    lines: 2,
+                    help: 'Keep exact addresses in your private profile.',
+                  ),
+                  _field('cleaning', 'Cleaning requirements', lines: 2),
+                  _field('buffer', 'Cleaning buffer (days)', max: 7),
+                ]),
+                _section('Additional charges', [
+                  _field(
+                    'extra',
+                    'Additional daily rental rate (PKR)',
+                    max: 10000000,
+                  ),
+                  _field(
+                    'late',
+                    'Daily late return charge (PKR)',
+                    max: 10000000,
+                  ),
+                  _field('damage', 'Damage policy', lines: 2),
+                  _field('missing', 'Missing accessory policy', lines: 2),
                 ]),
                 const SizedBox(height: 14),
                 MehruButton(
@@ -685,6 +814,19 @@ class _OutfitEditorScreenState extends State<OutfitEditorScreen> {
                         _save(widget.outfit?.status ?? OutfitStatus.draft),
                   ),
                 const SizedBox(height: 10),
+                if (widget.mehrDraft != null)
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: _detailsConfirmed,
+                    title: const Text(
+                      'I checked the outfit measurements, fabric, condition and any brand or original price claims.',
+                    ),
+                    onChanged: _busy
+                        ? null
+                        : (checked) => setState(
+                            () => _detailsConfirmed = checked == true,
+                          ),
+                  ),
                 MehruButton(
                   label: widget.outfit?.isPublished == true
                       ? 'Save listing'

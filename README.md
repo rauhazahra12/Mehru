@@ -1,45 +1,34 @@
 # Mehru (مہرو)
 
-**Occasionwear, worth repeating.**  
-AI-powered Pakistani occasionwear rental marketplace connecting customers with individual outfit owners and boutiques.
+**Occasionwear, worth repeating.** Mehru is a Flutter academic demonstration of a Pakistani occasionwear rental marketplace for customers, individual outfit owners, and boutiques.
 
-## Completed Functionality (Modules 1 & 2)
-- **Module 1 (Auth, Onboarding & Trust):** Branded Splash, 3-Screen Onboarding, Welcome, Registration with Terms/Privacy sheets, Login, Forgot Password, Real Email Verification with token refresh & cooldown, Profile Completion, Account Mode Selection, and Trust Profile foundation.
-- **Module 2 (Profile Management & Mode Switching):**
-  - **Customer Profile & Edit Profile:** Initials-based avatar fallback (or HTTPS photo URL), Trust Profile badges, edit name/phone/city/photo, and navigation to wardrobe/bookings/settings.
-  - **Personal Style Questionnaire:** Occasions, outfit categories, selectable colour swatches, styles, fits, fabrics, coverage, PKR budget range, notes, and Gul AI consent (`users/{uid}/style_profile/preferences`).
-  - **Private Measurements:** Inches/cm unit conversion, validation, guidance, save/edit/delete (`users/{uid}/style_profile/measurements`).
-  - **Lender Registration & Storefront:** Unified Individual Owner & Boutique architecture, rental/cleaning/alteration/late/damage/missing-accessory policies (`lenders/{uid}`), and restricted private collection details (`lenders_private/{uid}`).
-  - **Persistent Mode Switching & Navigation:** Customer (`Home | Explore | Gul | Chats | Profile`) and Lender (`Studio | Listings | Rentals | Chats | Profile`) bottom navigation shells, gated on `lenderEnabled == true`.
-  - **Account Settings:** Functional profile edit, password change, style/measurements shortcuts, AI consent toggle, privacy overview, legal sheets, and logout.
+## Modules 1–11
 
-## Project Structure
-- `lib/core/` — Theme, color palette, typography, validators, error mapping, constants
-- `lib/models/` — `UserProfile`, `AccountMode`
-- `lib/services/` — `AuthService`, `FirestoreService`, `LocalStorageService`
-- `lib/repositories/` — `AuthRepository`, `UserRepository`
-- `lib/providers/` — `AuthProvider`, `OnboardingProvider`
-- `lib/widgets/` — Reusable Mehru UI components
-- `lib/screens/` — Splash, Onboarding, Auth, Profile, and Home screens
-- `firestore.rules` — Owner-only security rules for `users/{uid}`
-- `mehru design.pdf` — Brand & UI design reference
+| Module | Functionality |
+| --- | --- |
+| 1. Authentication, onboarding and trust | Onboarding, account creation and sign-in, password recovery, Firebase Auth email verification, and profile completion. |
+| 2. Profiles and mode switching | One account supports customer and lender modes. Lender registration unlocks listing publication. Users manage their profiles, style preferences, and private measurements. |
+| 3. Marketplace, search and discovery | Published Firestore listings, search, filters, pagination, and city and occasion browsing. |
+| 4. Outfit details and favourites | Listing photos, garment details, measurement and fit information, storefronts, and private favourites. |
+| 5. Lender Studio and inventory | Listing creation, photographs, drafts, publication and lifecycle controls, rental terms, and Studio summaries. |
+| 6. Booking and availability | Collection and return scheduling, availability locks and cleaning buffers, deal requests, handover checklists, and private condition evidence. |
+| 7. Payments, deposits and charges | Central Easypaisa checkout, authorized manual payment verification, lender payouts, deposit accounting, and itemized charge and settlement records. Historical payment records are retained. New payment submissions use central checkout. For unresolved historical payments, contact support from Rental Details. |
+| 8. Chat and notifications | Participant-only chat, outfit and rental links, Deal Done requests, notifications, and checkout safety warnings. |
+| 9. Gul | Customer styling and outfit recommendations grounded in published listings and availability, rental guidance, and private conversation history. |
+| 10. Mehr | Lender assistance from Studio with garment-photo listing drafts, price comparisons, inventory and calendar information, opt-in demand, earnings and payout summaries, customer message drafts, and condition comparison. |
+| 11. Reviews, reputation, safety and help | Verified two-way rental reviews, reputation displays, private reports and disputes, blocking, Help Centre, support email drafts, and rental safety information. |
 
-## Dependencies
-- `firebase_core`, `firebase_auth`, `cloud_firestore`
-- `provider`
-- `google_fonts`
-- `path_provider`
-- `intl`
+Customer navigation is **Home · Explore · Gul · Chats · Profile**. Lender navigation is **Studio · Listings · Rentals · Chats · Profile**. Mehr opens from Studio.
 
-## Firebase Configuration (`mehru-c8794`)
-- **Android App:** `com.mehru.mehru` registered in project `mehru-c8794` (Project Number `505268727052`).
-- **Configured Files:** `android/app/google-services.json`, Google Services Gradle plugin (`4.4.4`) in `android/settings.gradle.kts` & `android/app/build.gradle.kts`, and `lib/firebase_options.dart` (`DefaultFirebaseOptions.isConfigured = true`).
-- **Firestore Rules:** Deploy or paste `firestore.rules` in the Firebase Console under **Firestore Database → Rules**.
+## Checkout and settlement
 
-## Running the App
-```powershell
-flutter pub get
-flutter analyze
-flutter test
-flutter run
-```
+The customer starts **Deal Done** in chat and the lender confirms the terms. The customer submits one central Easypaisa payment to Mehru for the rental and refundable deposit. An authorized Mehru representative verifies payment and records the manual lender transfer after the collection checklists. The 15% commission applies to rental earnings. Mehru separately records deposit refunds and agreed charge settlements. The academic demonstration uses simulated records. Use demonstration data in checkout.
+
+## Firebase and external configuration
+
+- Use Firebase project `mehru-c8794` with the Android and web registrations in `lib/firebase_options.dart`. Deploy the repository’s Firestore rules and indexes to that project and validate both account modes manually.
+- Configure the central checkout and authorized verifier in `mehru_payment_config/checkout`. Review reports and disputes through Firebase Console with trusted access, or use the `mehruModerator` custom claim for restricted moderation access.
+- Set up the Gemini Developer API in Firebase Console under **AI services → AI Logic**. The configured reCAPTCHA Enterprise site key supports localhost and Mehru's Firebase web domains. Use `MEHRU_APP_CHECK_WEB_SITE_KEY` to specify a different reCAPTCHA Enterprise key and `MEHRU_GEMINI_MODEL` to select another supported model. Set up Play Integrity on Android, or register an App Check debug token for local builds using `MEHRU_APP_CHECK_DEBUG`.
+- New outfit and chat photos use Firestore by default and accept JPEG, PNG and WebP up to 6 MB. Deploy the photo rules and index exemption with the app. Signed-in customers can read photos linked to published outfits. Chat photos are committed with the message and are visible to that conversation's participants. `OUTFIT_UPLOAD_ENDPOINT` can still override listing photo storage. `PRIVATE_RENTAL_MEDIA_ENDPOINT` can still read older chat attachments.
+- Set `PRIVATE_EVIDENCE_ENDPOINT` for private handover photographs. Payments, charges, reports and disputes use the authenticated `PRIVATE_RENTAL_MEDIA_ENDPOINT`, which must authorize each scope and record and store images privately. Validate Firebase ID tokens, ownership or authorized access, media type and size, and expire orphaned uploads. Allow the required Chrome origins and request headers.
+- Set `MEHRU_SUPPORT_EMAIL` to the official support address. Users review and send support email drafts through their mail app.

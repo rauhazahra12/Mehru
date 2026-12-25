@@ -4,8 +4,10 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../core/utils/validators.dart';
+import '../core/utils/photo_format.dart';
 import '../models/rental_booking.dart';
 import '../models/rental_payment.dart';
+import '../services/firestore_photo_service.dart';
 import '../services/private_evidence_service.dart';
 
 import 'activity_repository.dart';
@@ -47,16 +49,17 @@ class PaymentRepository {
     String id,
     PaymentComponent part,
   ) => _payment(id, part).snapshots().map((doc) => doc.data());
-  Stream<QuerySnapshot<Map<String, dynamic>>> watchCommissionQueue() =>
+  Stream<QuerySnapshot<Map<String, dynamic>>> watchVerificationQueue() =>
       _payments
-          .where('component', isEqualTo: 'commission')
+          .where('component', whereIn: ['commission', 'central'])
           .where('recipientId', isEqualTo: _user.uid)
           .snapshots();
 
   Future<void> refreshCheckoutWallets(RentalBooking booking) async {
     final user = _user;
-    if (booking.lenderId != user.uid)
+    if (booking.lenderId != user.uid) {
       throw StateError('Only the booking lender can share payment settings.');
+    }
     final settings = await _settings(user.uid).get();
     await _checkout(booking.id).set({...?settings.data(), 'email': user.email});
   }
@@ -69,9 +72,14 @@ class PaymentRepository {
   ) async {
     final user = _user;
     final email = user.email;
-    if (email == null)
+    if (email == null) {
       throw StateError('Register an email to save payment settings.');
-    final data = <String, dynamic>{'email': email};
+    }
+    final previous = (await _settings(user.uid).get()).data();
+    final data = <String, dynamic>{
+      'email': email,
+      if (previous?['jazzcash'] is Map) 'jazzcash': previous!['jazzcash'],
+    };
     for (final entry in wallets.entries) {
       final (name, phone) = entry.value;
       if (name.isEmpty && phone.isEmpty) continue;
@@ -93,33 +101,31 @@ class PaymentRepository {
     required RentalBooking booking,
     required PaymentComponent part,
     required PaymentMethod method,
-    String sender = '',
-    String phone = '',
-    String reference = '',
-    Uint8List? image,
-    String? contentType,
-    void Function(double)? onProgress,
+    required Uint8List image,
+    required String senderPlatform,
+    required String senderNumber,
   }) async {
     final uid = _user.uid;
+    if (Validators.validatePaymentPlatform(senderPlatform) != null ||
+        Validators.validatePakistaniPhone(senderNumber) != null) {
+      throw StateError('Enter the platform and mobile number used to pay.');
+    }
+    final number = Validators.normalizePakistaniPhone(senderNumber);
     if (booking.customerId != uid ||
         booking.status != RentalStatus.awaitingPayment ||
         booking.canExpire) {
       throw StateError('The reservation is no longer open for payment.');
     }
-    final cash = method == PaymentMethod.cash;
-    final destination =
-        await (part == PaymentComponent.commission
-                ? _platform
-                : _checkout(booking.id))
-            .get();
+    final central = part == PaymentComponent.central;
+    if (!booking.isCentralPayment ||
+        !central ||
+        ![PaymentMethod.easypaisa, PaymentMethod.jazzcash].contains(method)) {
+      throw StateError('Choose Easypaisa or JazzCash in Mehru checkout.');
+    }
+    final destination = await _platform.get();
     final info = destination.data() ?? const <String, dynamic>{};
-    final recipient = part == PaymentComponent.commission
-        ? info['verifierUid'] as String?
-        : booking.lenderId;
-    if (recipient == null ||
-        recipient == uid ||
-        cash && part != PaymentComponent.lender ||
-        !cash && info[method.name] is! Map) {
+    final recipient = info['verifierUid'] as String?;
+    if (recipient == null || recipient == uid || info[method.name] is! Map) {
       throw StateError('This payment method is unavailable for this booking.');
     }
     final ref = _payment(booking.id, part);
@@ -131,27 +137,6 @@ class PaymentRepository {
       throw StateError('This payment already has a submission.');
     }
     final proof = ref.collection('proofs').doc();
-    String? evidenceId;
-    if (!cash) {
-      if (image == null ||
-          contentType == null ||
-          Validators.validateFullName(sender) != null ||
-          Validators.validatePakistaniPhone(phone) != null ||
-          reference.trim().isEmpty ||
-          reference.trim().length > 100) {
-        throw StateError(
-          'Complete the sender details and attach a screenshot.',
-        );
-      }
-      evidenceId = await evidence.uploadScoped(
-        scope: 'payment-${part.name}',
-        bookingId: booking.id,
-        reference: proof.id,
-        bytes: image,
-        contentType: contentType,
-        onProgress: onProgress,
-      );
-    }
     await _db.runTransaction((tx) async {
       final current = (await tx.get(ref)).data();
       if ((current?['attempt'] as int? ?? 0) != attempt - 1 ||
@@ -168,26 +153,33 @@ class PaymentRepository {
         'customerId': uid,
         'lenderId': booking.lenderId,
         'recipientId': recipient,
-        'amount': part == PaymentComponent.commission
-            ? booking.commission
-            : booking.lenderPayment,
+        'amount': switch (part) {
+          PaymentComponent.central => booking.total,
+          PaymentComponent.commission => booking.commission,
+          PaymentComponent.lender => booking.lenderPayment,
+        },
+        if (central) ...{
+          'lenderName': booking.lenderName,
+          'rentalAmount': booking.rentalAmount,
+          'deposit': booking.deposit,
+          'commission': booking.commission,
+          'lenderEarnings': booking.lenderEarnings,
+          'reservationEndsAt': Timestamp.fromDate(booking.expiresAt!),
+        },
         'method': method.name,
         'status': PaymentStatus.awaitingVerification.name,
         'attempt': attempt,
         'submittedAt': now,
-        if (!cash) 'proofId': proof.id,
+        'proofId': proof.id,
       });
-      if (!cash) {
-        tx.set(proof, {
-          'customerId': uid,
-          'recipientId': recipient,
-          'sender': sender.trim(),
-          'phone': Validators.normalizePakistaniPhone(phone),
-          'reference': reference.trim(),
-          'evidenceId': evidenceId,
-          'confirmedAt': now,
-        });
-      }
+      tx.set(proof, {
+        'customerId': uid,
+        'recipientId': recipient,
+        'senderAccount': {'platform': senderPlatform.trim(), 'number': number},
+        'evidenceId': 'firestore_${proof.id}',
+        'confirmedAt': now,
+      });
+      FirestorePhotoService.writeParts(proof, image, tx.set);
       _activity.add(
         tx,
         recipient: recipient,
@@ -197,6 +189,25 @@ class PaymentRepository {
       );
     });
     return info['email'] as String?;
+  }
+
+  Future<Uint8List> readProofImage(
+    String bookingId,
+    PaymentComponent part,
+    String proofId,
+    String evidenceId,
+  ) {
+    if (evidenceId != 'firestore_$proofId') {
+      return evidence.readScoped(
+        'payment-${part.name}',
+        bookingId,
+        proofId,
+        evidenceId,
+      );
+    }
+    return FirestorePhotoService.read(
+      _payment(bookingId, part).collection('proofs').doc(proofId),
+    );
   }
 
   Future<Map<String, dynamic>> proof(
@@ -223,7 +234,9 @@ class PaymentRepository {
       throw StateError('Enter a reason for rejection.');
     }
     final ref = _payment(bookingId, part);
-    await _db.runTransaction((tx) async {
+    Future<void> review({
+      required bool confirmReservation,
+    }) => _db.runTransaction((tx) async {
       final payment = (await tx.get(ref)).data();
       if (payment == null ||
           payment['recipientId'] != uid ||
@@ -233,7 +246,9 @@ class PaymentRepository {
           'This payment is no longer awaiting your verification.',
         );
       }
-      if (reason == null && payment['refundReviewAt'] == null) {
+      if (confirmReservation &&
+          reason == null &&
+          payment['refundReviewAt'] == null) {
         await _prepareConfirmation(tx, bookingId, part, payment);
       }
       tx.update(ref, {
@@ -242,7 +257,7 @@ class PaymentRepository {
             : PaymentStatus.rejected.name,
         'verifiedBy': uid,
         'reviewedAt': FieldValue.serverTimestamp(),
-        if (reason != null) 'rejectionReason': reason,
+        'rejectionReason': ?reason,
       });
       _activity.add(
         tx,
@@ -253,6 +268,18 @@ class PaymentRepository {
             '${reason == null ? 'verified' : 'rejected'}${payment['attempt']}',
       );
     });
+    try {
+      await review(confirmReservation: true);
+    } on FirebaseException catch (error) {
+      if (part != PaymentComponent.central ||
+          reason != null ||
+          error.code != 'permission-denied') {
+        rethrow;
+      }
+      // A reservation can expire between the client's check and the commit.
+      // Firestore permits verification alone only for a closed or expired hold.
+      await review(confirmReservation: false);
+    }
   }
 
   Future<void> _prepareConfirmation(
@@ -261,6 +288,25 @@ class PaymentRepository {
     PaymentComponent part,
     Map<String, dynamic> payment,
   ) async {
+    if (part == PaymentComponent.central) {
+      final expires = (payment['reservationEndsAt'] as Timestamp).toDate();
+      if (expires.isAfter(DateTime.now())) {
+        tx.update(_booking(id), _confirmed(cash: false));
+        for (final key in ['customerId', 'lenderId']) {
+          final uid = payment[key] as String;
+          if (uid != _user.uid) {
+            _activity.add(
+              tx,
+              recipient: uid,
+              source: 'booking',
+              record: id,
+              event: 'confirmed',
+            );
+          }
+        }
+      }
+      return;
+    }
     if (part == PaymentComponent.commission) {
       final readiness = (await tx.get(_readiness(id))).data();
       final expires = readiness?['expiresAt'] as Timestamp?;
@@ -282,8 +328,9 @@ class PaymentRepository {
       return;
     }
     final booking = RentalBooking.fromDoc(await tx.get(_booking(id)));
-    if (booking.status != RentalStatus.awaitingPayment || booking.canExpire)
+    if (booking.status != RentalStatus.awaitingPayment || booking.canExpire) {
       return;
+    }
     final commission = (await tx.get(_payment(id, PaymentComponent.commission)))
         .data();
     final cash = payment['method'] == 'cash';
@@ -382,6 +429,7 @@ class PaymentRepository {
     PaymentComponent part, {
     int? amount,
     String? terms,
+    String? manualReference,
   }) async {
     final uid = _user.uid;
     final ref = _payment(id, part);
@@ -399,8 +447,22 @@ class PaymentRepository {
             terms.trim().isEmpty) {
           throw StateError('Enter the agreed refund and applicable terms.');
         }
+        final central = part == PaymentComponent.central;
+        final deposit = central ? data['deposit'] as int : 0;
+        if (central && amount < deposit) {
+          throw StateError(
+            'Include the full refundable deposit for this cancellation.',
+          );
+        }
+        final transfer = central && amount > 0
+            ? _manualTransfer(tx, ref, 'cancellationRefund', manualReference)
+            : null;
         tx.update(ref, {
+          if (central) 'depositRefundStatus': 'sent',
           'refund': {
+            if (central) 'depositAmount': deposit,
+            if (central) 'rentalAmount': amount - deposit,
+            'reference': ?transfer,
             'amount': amount,
             'terms': terms.trim(),
             'by': uid,
@@ -413,7 +475,11 @@ class PaymentRepository {
             existing['confirmedAt'] != null) {
           throw StateError('There is no pending refund to acknowledge.');
         }
-        tx.update(ref, {'refund.confirmedAt': FieldValue.serverTimestamp()});
+        tx.update(ref, {
+          'refund.confirmedAt': FieldValue.serverTimestamp(),
+          if (part == PaymentComponent.central)
+            'depositRefundStatus': 'received',
+        });
       }
       _activity.add(
         tx,
@@ -421,6 +487,202 @@ class PaymentRepository {
         source: 'payment',
         record: ref.id,
         event: propose ? 'refundRecorded' : 'refundConfirmed',
+      );
+    });
+  }
+
+  String _manualTransfer(
+    Transaction tx,
+    DocumentReference<Map<String, dynamic>> payment,
+    String kind,
+    String? reference,
+  ) {
+    final normalized = reference?.trim().toUpperCase() ?? '';
+    if (!RegExp(r'^[A-Z0-9_-]{3,80}$').hasMatch(normalized)) {
+      throw StateError(
+        'Enter a transfer reference using letters, numbers, hyphens or underscores.',
+      );
+    }
+    tx.set(_db.collection('simulated_transfers').doc(normalized), {
+      'paymentId': payment.id,
+      'kind': kind,
+      'by': _user.uid,
+      'recordedAt': FieldValue.serverTimestamp(),
+    });
+    return normalized;
+  }
+
+  Future<void> recordPayout(
+    String id,
+    String reference,
+    DateTime date, {
+    Uint8List? image,
+  }) async {
+    final ref = _payment(id, PaymentComponent.central);
+    String? evidenceId;
+    if (image != null) {
+      final type = photoContentType(image);
+      if (type == null) throw StateError('Choose a JPEG, PNG or WebP image.');
+      evidenceId = await evidence.uploadScoped(
+        scope: 'lender-payout',
+        bookingId: id,
+        reference: 'initial',
+        bytes: image,
+        contentType: type,
+      );
+    }
+    await _db.runTransaction((tx) async {
+      final payment = (await tx.get(ref)).data();
+      if (payment == null ||
+          payment['recipientId'] != _user.uid ||
+          PaymentStatus.of(payment) != PaymentStatus.verified ||
+          payment['payoutEligibleAt'] == null ||
+          payment['payout'] != null) {
+        throw StateError(
+          'This payout is unavailable or has already been recorded.',
+        );
+      }
+      final transfer = _manualTransfer(tx, ref, 'payout', reference);
+      tx.update(ref, {
+        'payout': {
+          'status': 'sent',
+          'amount': payment['lenderEarnings'],
+          'reference': transfer,
+          'transferDate': RentalDate.fromDate(date),
+          'by': _user.uid,
+          'sentAt': FieldValue.serverTimestamp(),
+          'evidence': ?evidenceId,
+        },
+      });
+      _activity.add(
+        tx,
+        recipient: payment['lenderId'] as String,
+        source: 'payment',
+        record: ref.id,
+        event: 'payoutSent',
+      );
+    });
+  }
+
+  Future<void> respondToPayout(String id, {String? issue}) async {
+    final ref = _payment(id, PaymentComponent.central);
+    await _db.runTransaction((tx) async {
+      final payment = (await tx.get(ref)).data();
+      final payout = payment?['payout'] as Map?;
+      if (payment == null ||
+          payment['lenderId'] != _user.uid ||
+          payout?['status'] != 'sent') {
+        throw StateError('This payout is no longer awaiting your response.');
+      }
+      tx.update(ref, {
+        'payout.status': issue == null ? 'received' : 'disputed',
+        'payout.respondedAt': FieldValue.serverTimestamp(),
+        if (issue != null) 'payout.issue': issue.trim(),
+      });
+      if (payment['recipientId'] != _user.uid) {
+        _activity.add(
+          tx,
+          recipient: payment['recipientId'] as String,
+          source: 'payment',
+          record: ref.id,
+          event: 'payoutResponse',
+        );
+      }
+    });
+  }
+
+  Future<void> recordCentralSettlement(
+    String id, {
+    String? refundRef,
+    String? chargeRef,
+  }) async {
+    final ref = _payment(id, PaymentComponent.central);
+    final settlement = _booking(id).collection('financials').doc('settlement');
+    await _db.runTransaction((tx) async {
+      final payment = (await tx.get(ref)).data();
+      final terms = (await tx.get(settlement)).data();
+      if (payment == null ||
+          payment['recipientId'] != _user.uid ||
+          terms == null ||
+          terms['respondedAt'] == null ||
+          terms['settledAt'] != null ||
+          (terms['disputed'] as List).isNotEmpty) {
+        throw StateError(
+          'Both participants must agree to the charges before settlement.',
+        );
+      }
+      final totals = SettlementAmounts.fromRecords(
+        payment['rentalAmount'] as int,
+        payment['deposit'] as int,
+        terms,
+      );
+      final refund = totals.refund > 0
+          ? _manualTransfer(tx, ref, 'depositRefund', refundRef)
+          : null;
+      final charges = totals.deduction > 0
+          ? _manualTransfer(tx, ref, 'chargePayout', chargeRef)
+          : null;
+      if (refund != null && refund == charges) {
+        throw StateError('Enter a separate reference for each transfer.');
+      }
+      final now = FieldValue.serverTimestamp();
+      tx.update(settlement, {
+        'settledAt': now,
+        'refund': totals.refund,
+        'outstanding': totals.outstanding,
+      });
+      tx.update(ref, {
+        'depositRefundStatus': totals.refund > 0 ? 'sent' : 'noneDue',
+        'finalSettlement': {
+          'status': totals.outstanding > 0 ? 'outstanding' : 'recorded',
+          'refund': totals.refund,
+          'deduction': totals.deduction,
+          'outstanding': totals.outstanding,
+          'by': _user.uid,
+          'recordedAt': now,
+          'refundReference': ?refund,
+          'lenderReference': ?charges,
+        },
+      });
+      for (final key in ['customerId', 'lenderId']) {
+        final uid = payment[key] as String;
+        if (uid != _user.uid) {
+          _activity.add(
+            tx,
+            recipient: uid,
+            source: 'payment',
+            record: ref.id,
+            event: 'depositSettled',
+          );
+        }
+      }
+    });
+  }
+
+  Future<void> closeOutstanding(String id, String reference) async {
+    final ref = _payment(id, PaymentComponent.central);
+    await _db.runTransaction((tx) async {
+      final p = (await tx.get(ref)).data();
+      final s = p?['finalSettlement'] as Map?;
+      if (p == null ||
+          p['recipientId'] != _user.uid ||
+          s?['status'] != 'outstanding') {
+        throw StateError(
+          'This booking has no outstanding settlement to record.',
+        );
+      }
+      final transfer = _manualTransfer(tx, ref, 'outstanding', reference);
+      tx.update(ref, {
+        'finalSettlement.status': 'recorded',
+        'finalSettlement.outstandingReference': transfer,
+        'finalSettlement.outstandingRecordedAt': FieldValue.serverTimestamp(),
+      });
+      _activity.add(
+        tx,
+        recipient: p['customerId'] as String,
+        source: 'payment',
+        record: ref.id,
+        event: 'outstandingSettled',
       );
     });
   }
@@ -487,6 +749,17 @@ class PaymentRepository {
     await _db.runTransaction((tx) async {
       final booking = RentalBooking.fromDoc(await tx.get(ref));
       final record = (await tx.get(settlement)).data();
+      final central = booking.isCentralPayment
+          ? _payment(id, PaymentComponent.central)
+          : null;
+      final payment = central == null ? null : (await tx.get(central)).data();
+      if (central != null &&
+          (!acknowledge ||
+              (payment?['finalSettlement'] as Map?)?['status'] != 'recorded')) {
+        throw StateError(
+          'Mehru must record the refund and settle any outstanding amount first.',
+        );
+      }
       if (record == null ||
           record['respondedAt'] == null ||
           (record['disputed'] as List).isNotEmpty) {
@@ -495,6 +768,14 @@ class PaymentRepository {
       final now = FieldValue.serverTimestamp();
       if (acknowledge) {
         tx.update(settlement, {'confirmedAt': now});
+        if (central != null) {
+          tx.update(central, {
+            'finalSettlement.status': 'confirmed',
+            'finalSettlement.confirmedAt': now,
+            if (payment?['depositRefundStatus'] == 'sent')
+              'depositRefundStatus': 'received',
+          });
+        }
         tx.update(ref, {
           'status': 'completed',
           'updatedAt': now,

@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+
 import '../core/theme/mehru_colors.dart';
 import '../core/theme/mehru_typography.dart';
 import '../models/outfit.dart';
+
 import 'package:provider/provider.dart';
+
 import '../providers/favourites_provider.dart';
+import 'outfit_photo.dart';
 
 /// Premium reusable portrait outfit card for Home carousels and Explore grid.
 class OutfitCard extends StatelessWidget {
@@ -42,23 +46,23 @@ class OutfitCard extends StatelessWidget {
               border: Border.all(color: MehruColors.beige, width: 1),
             ),
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                AspectRatio(
-                  aspectRatio: 3 / 4,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (imageUrl != null)
-                        Image.network(
-                          imageUrl,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) => const _ImageFallback(),
-                          loadingBuilder: (context, child, progress) {
-                            if (progress == null) return child;
-                            return Container(
+                Flexible(
+                  child: AspectRatio(
+                    aspectRatio: 3 / 4,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (imageUrl != null)
+                          OutfitPhoto(
+                            imageUrl,
+                            fit: BoxFit.cover,
+                            fallback: const _ImageFallback(),
+                            loading: const ColoredBox(
                               color: MehruColors.surfaceWarm,
-                              child: const Center(
+                              child: Center(
                                 child: SizedBox(
                                   width: 20,
                                   height: 20,
@@ -68,66 +72,91 @@ class OutfitCard extends StatelessWidget {
                                   ),
                                 ),
                               ),
-                            );
-                          },
-                        )
-                      else
-                        const _ImageFallback(),
-                      if (outfit.condition.isNotEmpty)
-                        Positioned(
-                          top: 8,
-                          left: 8,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
                             ),
-                            decoration: BoxDecoration(
-                              color: MehruColors.ivory.withValues(alpha: 0.92),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(
-                                color: MehruColors.beige,
-                                width: 0.8,
+                          )
+                        else
+                          const _ImageFallback(),
+                        if (outfit.condition.isNotEmpty)
+                          Positioned(
+                            top: 8,
+                            left: 8,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: MehruColors.ivory.withValues(
+                                  alpha: 0.92,
+                                ),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                  color: MehruColors.beige,
+                                  width: 0.8,
+                                ),
+                              ),
+                              child: Text(
+                                outfit.condition,
+                                style:
+                                    MehruTypography.bodySmall(
+                                      color: MehruColors.wine,
+                                    ).copyWith(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                               ),
                             ),
-                            child: Text(
-                              outfit.condition,
-                              style: MehruTypography.bodySmall(
+                          ),
+                        if (outfit.standardSize.isNotEmpty)
+                          Positioned(
+                            bottom: 8,
+                            right: 8,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: MehruColors.textPrimary.withValues(
+                                  alpha: 0.78,
+                                ),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                outfit.standardSize,
+                                style:
+                                    MehruTypography.bodySmall(
+                                      color: MehruColors.ivory,
+                                    ).copyWith(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                              ),
+                            ),
+                          ),
+                        Positioned(
+                          top: 4,
+                          right: 4,
+                          child: Consumer<FavouritesProvider>(
+                            builder: (context, favourites, _) => IconButton(
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () => favourites.toggle(outfit.id),
+                              icon: Icon(
+                                favourites.contains(outfit.id)
+                                    ? Icons.favorite
+                                    : Icons.favorite_border,
                                 color: MehruColors.wine,
-                              ).copyWith(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w600,
+                              ),
+                              style: IconButton.styleFrom(
+                                backgroundColor: MehruColors.ivory.withValues(
+                                  alpha: .9,
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      if (outfit.standardSize.isNotEmpty)
-                        Positioned(
-                          bottom: 8,
-                          right: 8,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color:
-                                  MehruColors.textPrimary.withValues(alpha: 0.78),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Text(
-                              outfit.standardSize,
-                              style: MehruTypography.bodySmall(
-                                color: MehruColors.ivory,
-                              ).copyWith(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ),
-                      Positioned(top: 4, right: 4, child: Consumer<FavouritesProvider>(builder: (context, favourites, _) => IconButton(visualDensity: VisualDensity.compact, onPressed: () => favourites.toggle(outfit.id), icon: Icon(favourites.contains(outfit.id) ? Icons.favorite : Icons.favorite_border, color: MehruColors.wine), style: IconButton.styleFrom(backgroundColor: MehruColors.ivory.withValues(alpha: .9))))),
                       ],
+                    ),
                   ),
                 ),
                 Padding(
@@ -188,9 +217,8 @@ class _ImageFallback extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               'MEHRU',
-              style: MehruTypography.eyebrow(
-                color: MehruColors.rose,
-              ).copyWith(fontSize: 9),
+              style: MehruTypography.eyebrow(color: MehruColors.rose)
+                  .copyWith(fontSize: 9),
             ),
           ],
         ),

@@ -17,17 +17,28 @@ class InventoryRepository {
       .snapshots()
       .map((snapshot) => snapshot.docs.map(Outfit.fromFirestore).toList());
 
-  Future<void> save(Outfit outfit, {required Outfit? previous, bool commissionAccepted = false}) async {
+  Future<void> save(
+    Outfit outfit, {
+    required Outfit? previous,
+    bool commissionAccepted = false,
+  }) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user?.emailVerified != true || user?.uid != outfit.lenderId) {
       throw StateError('Verify your email before managing listings.');
     }
     if (outfit.isPublished) {
       validatePublication(outfit);
-      if (!commissionAccepted) throw StateError('Acknowledge the commission policy before publishing.');
+      if (!commissionAccepted) {
+        throw StateError(
+          'Acknowledge the commission policy before publishing.',
+        );
+      }
     }
     final data = outfit.toFirestoreMap(isCreate: previous == null);
-    if (outfit.isPublished) data['commissionAcceptedAt'] = FieldValue.serverTimestamp();
+    if (outfit.isPublished) {
+      data['commissionAcceptedAt'] = FieldValue.serverTimestamp();
+      data['commissionPolicyVersion'] = 'central';
+    }
     final ref = _outfits.doc(outfit.id);
     if (previous == null) {
       await ref.set(data);
@@ -58,7 +69,11 @@ class InventoryRepository {
       if (!transitions(latest.status).contains(status)) {
         throw StateError('This listing status has changed.');
       }
-      if (status == OutfitStatus.published) throw StateError('Open the editor to acknowledge commission and publish.');
+      if (status == OutfitStatus.published) {
+        throw StateError(
+          'Open the editor to acknowledge commission and publish.',
+        );
+      }
       final update = <String, dynamic>{
         'status': status.value,
         'updatedAt': FieldValue.serverTimestamp(),

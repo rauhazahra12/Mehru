@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import '../../core/theme/mehru_colors.dart';
 import '../../core/theme/mehru_typography.dart';
 import '../../models/account_mode.dart';
@@ -27,7 +28,7 @@ class _AccountModeScreenState extends State<AccountModeScreen> {
     super.initState();
     _selectedMode =
         context.read<AuthProvider>().userProfile?.activeMode ??
-            AccountMode.customer;
+        AccountMode.customer;
   }
 
   Future<void> _continue() async {
@@ -47,10 +48,9 @@ class _AccountModeScreenState extends State<AccountModeScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const MehruHeader(
-                eyebrow: 'M E H R U  /  W E L C O M E   T O   M E H R U',
+                eyebrow: 'W E L C O M E',
                 title: "Choose how you'll use Mehru",
-                subtitle:
-                    'Both Customer and Lender modes belong to your single Mehru account. You can switch or complete lender setup anytime.',
+                subtitle: 'Both Customer and Lender modes belong to your single Mehru account. You can switch or complete lender setup anytime.',
               ),
               const SizedBox(height: 24),
               if (auth.errorMessage != null) ...[
@@ -67,25 +67,18 @@ class _AccountModeScreenState extends State<AccountModeScreen> {
                 selected: _selectedMode == AccountMode.customer,
                 onTap: auth.isLoading
                     ? null
-                    : () => setState(() => _selectedMode = AccountMode.customer),
+                    : () =>
+                          setState(() => _selectedMode = AccountMode.customer),
               ),
               const SizedBox(height: 14),
               _ModeOptionCard(
                 mode: AccountMode.lender,
                 icon: Icons.storefront_outlined,
-                badgeText: 'Setup in Module 2',
                 selected: _selectedMode == AccountMode.lender,
                 onTap: auth.isLoading
                     ? null
                     : () => setState(() => _selectedMode = AccountMode.lender),
               ),
-              const SizedBox(height: 18),
-              if (_selectedMode == AccountMode.lender)
-                const MehruStatusBanner(
-                  type: MehruBannerType.info,
-                  message:
-                      'Individual outfit owners and boutiques share the same lender architecture. Completing lender registration in Module 2 is required before publishing outfit listings.',
-                ),
               const SizedBox(height: 28),
               MehruButton(
                 label: 'Continue as ${_selectedMode.title.toLowerCase()}',
@@ -106,14 +99,12 @@ class _ModeOptionCard extends StatelessWidget {
     required this.icon,
     required this.selected,
     required this.onTap,
-    this.badgeText,
   });
 
   final AccountMode mode;
   final IconData icon;
   final bool selected;
   final VoidCallback? onTap;
-  final String? badgeText;
 
   @override
   Widget build(BuildContext context) {
@@ -146,41 +137,14 @@ class _ModeOptionCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Text(
-                      mode.title,
-                      style: MehruTypography.titleMedium(
-                        color: MehruColors.textPrimary,
-                      ),
-                    ),
-                    if (badgeText != null) ...[
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: MehruColors.ivory,
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: MehruColors.beige),
-                        ),
-                        child: Text(
-                          badgeText!,
-                          style: MehruTypography.bodySmall(
-                            color: MehruColors.wine,
-                          ).copyWith(fontSize: 10, fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                    ],
-                  ],
+                Text(
+                  mode.title,
+                  style: MehruTypography.titleMedium(
+                    color: MehruColors.textPrimary,
+                  ),
                 ),
                 const SizedBox(height: 6),
-                Text(
-                  mode.description,
-                  style: MehruTypography.bodyMedium(),
-                ),
+                Text(mode.description, style: MehruTypography.bodyMedium()),
               ],
             ),
           ),

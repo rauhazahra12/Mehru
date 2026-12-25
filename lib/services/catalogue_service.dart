@@ -43,10 +43,10 @@ class CatalogueService {
         filter.category != null ||
         filter.occasion != null;
 
-    if (filter.city != null) {
-      query = query.where('city', isEqualTo: filter.city);
-    } else if (filter.category != null) {
+    if (filter.category != null) {
       query = query.where('category', isEqualTo: filter.category);
+    } else if (filter.city != null) {
+      query = query.where('city', isEqualTo: filter.city);
     } else if (filter.occasion != null) {
       query = query.where('occasions', arrayContains: filter.occasion);
     }

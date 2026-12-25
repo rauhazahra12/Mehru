@@ -22,6 +22,10 @@ class SettlementSection extends StatefulWidget {
 class _SettlementSectionState extends State<SettlementSection> {
   final _repository = PaymentRepository();
   late final _stream = _repository.watchCharges(widget.booking.id);
+  late final _central = _repository.watchPayment(
+    widget.booking.id,
+    PaymentComponent.central,
+  );
   bool _busy = false;
 
   Future<void> _run(Future<void> Function() operation) async {
@@ -30,11 +34,12 @@ class _SettlementSectionState extends State<SettlementSection> {
     try {
       await operation();
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         showMessage(
           context,
           actionError(e, 'Could not update the settlement.'),
         );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -44,11 +49,14 @@ class _SettlementSectionState extends State<SettlementSection> {
   Widget build(BuildContext context) => StreamBuilder<PaymentData?>(
     stream: _stream,
     builder: (context, snapshot) {
-      if (snapshot.hasError)
-        return const Text('Could not load deposit settlement.');
-      if (snapshot.connectionState == ConnectionState.waiting)
+      if (snapshot.hasError) {
+        return const Text('Could not load the settlement.');
+      }
+      if (snapshot.connectionState == ConnectionState.waiting) {
         return const LinearProgressIndicator();
+      }
       final booking = widget.booking;
+      final hasDeposit = booking.deposit > 0;
       final lender = FirebaseAuth.instance.currentUser?.uid == booking.lenderId;
       final record = snapshot.data;
       final items = record?['items'] as Map? ?? const {};
@@ -68,13 +76,14 @@ class _SettlementSectionState extends State<SettlementSection> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Deposit & settlement',
+              'Additional charges and settlement',
               style: Theme.of(context).textTheme.titleLarge,
             ),
-            const Text(demoPaymentNotice),
             if (record == null)
-              const Text(
-                'The lender can propose itemized charges or begin a full deposit refund.',
+              Text(
+                hasDeposit
+                    ? 'The lender can propose itemized charges or begin a full deposit refund.'
+                    : 'The lender can propose itemized charges after return.',
               ),
             for (final type in ChargeType.values)
               if (items[type.name] case final Map item)
@@ -114,8 +123,10 @@ class _SettlementSectionState extends State<SettlementSection> {
               ),
             if (responded) ...[
               Text('Agreed charges · ${pkr(totals.charges)}'),
-              Text('Deposit deduction · ${pkr(totals.deduction)}'),
-              Text('Deposit refund · ${pkr(totals.refund)}'),
+              if (hasDeposit) ...[
+                Text('Deposit deduction · ${pkr(totals.deduction)}'),
+                Text('Deposit refund · ${pkr(totals.refund)}'),
+              ],
               Text('Outstanding amount · ${pkr(totals.outstanding)}'),
               Text('Final rental expense · ${pkr(totals.finalExpense)}'),
             ],
@@ -130,9 +141,12 @@ class _SettlementSectionState extends State<SettlementSection> {
                               (List<String>, List<String>, String)
                             >(
                               context: context,
-                              builder: (_) => _ChargeResponse(items: items),
+                              builder: (_) => _ChargeResponse(
+                                items: items,
+                                hasDeposit: hasDeposit,
+                              ),
                             );
-                        if (response != null)
+                        if (response != null) {
                           await _run(
                             () => _repository.respondToCharges(
                               booking,
@@ -141,11 +155,12 @@ class _SettlementSectionState extends State<SettlementSection> {
                               response.$3,
                             ),
                           );
+                        }
                       },
               ),
             if (open && lender && record == null)
               MehruButton(
-                label: 'Prepare deposit settlement',
+                label: 'Review additional charges',
                 onPressed: _busy
                     ? null
                     : () async {
@@ -159,7 +174,12 @@ class _SettlementSectionState extends State<SettlementSection> {
                         );
                       },
               ),
-            if (open && lender && responded && disputed.isEmpty && !settled)
+            if (open &&
+                lender &&
+                responded &&
+                disputed.isEmpty &&
+                !settled &&
+                !booking.isCentralPayment)
               MehruButton(
                 label: 'Record refund and settlement',
                 onPressed: _busy
@@ -179,7 +199,61 @@ class _SettlementSectionState extends State<SettlementSection> {
                         }
                       },
               ),
-            if (open && !lender && settled && !completed)
+            if (booking.isCentralPayment &&
+                open &&
+                responded &&
+                disputed.isEmpty &&
+                !settled)
+              Text(
+                hasDeposit
+                    ? 'Mehru will record the agreed refund and any additional lender transfer.'
+                    : 'Mehru will record any agreed additional charges.',
+              ),
+            if (booking.isCentralPayment &&
+                open &&
+                !lender &&
+                settled &&
+                !completed)
+              StreamBuilder<PaymentData?>(
+                stream: _central,
+                builder: (context, payment) {
+                  final record = payment.data?['finalSettlement'] as Map?;
+                  if (record?['status'] == 'outstanding') {
+                    return const Text(
+                      'Mehru still needs to record the outstanding charges.',
+                    );
+                  }
+                  if (record?['status'] != 'recorded') {
+                    return const SizedBox.shrink();
+                  }
+                  return MehruButton(
+                    label: 'Acknowledge final settlement',
+                    onPressed: _busy
+                        ? null
+                        : () async {
+                            if (await confirmAction(
+                              context,
+                              'Acknowledge final settlement?',
+                              hasDeposit
+                                  ? 'Confirm the recorded deposit refund and agreed transfers.'
+                                  : 'Confirm the recorded settlement.',
+                            )) {
+                              await _run(
+                                () => _repository.settle(
+                                  booking.id,
+                                  acknowledge: true,
+                                ),
+                              );
+                            }
+                          },
+                  );
+                },
+              ),
+            if (!booking.isCentralPayment &&
+                open &&
+                !lender &&
+                settled &&
+                !completed)
               MehruButton(
                 label: 'Confirm settlement received',
                 onPressed: _busy
@@ -199,8 +273,7 @@ class _SettlementSectionState extends State<SettlementSection> {
                         }
                       },
               ),
-            if (completed)
-              const Text('Settlement confirmed by both participants.'),
+            if (completed) const Text('Final settlement confirmed.'),
             if (_busy) const LinearProgressIndicator(),
           ],
         ),
@@ -249,8 +322,9 @@ class _ChargeProposalState extends State<_ChargeProposal> {
       await widget.repository.proposeCharges(widget.booking, items);
       if (mounted) Navigator.pop(context);
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         showMessage(context, actionError(e, 'Could not submit the proposal.'));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -261,8 +335,9 @@ class _ChargeProposalState extends State<_ChargeProposal> {
       final image = await pickPrivatePhoto();
       if (image != null && mounted) setState(() => _photos[type] = image);
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         showMessage(context, actionError(e, 'Could not select evidence.'));
+      }
     }
   }
 
@@ -280,7 +355,7 @@ class _ChargeProposalState extends State<_ChargeProposal> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 const Text(
-                  'Select only documented charges. Routine cleaning and normal wear carry no charge. Leave all items blank for a full deposit refund.',
+                  'Enter documented charges only. Leave all items blank if there are no charges.',
                 ),
                 for (final type in ChargeType.values) ...[
                   CheckboxListTile(
@@ -361,7 +436,8 @@ class _ChargeProposalState extends State<_ChargeProposal> {
 }
 
 class _ChargeResponse extends StatefulWidget {
-  const _ChargeResponse({required this.items});
+  const _ChargeResponse({required this.items, required this.hasDeposit});
+  final bool hasDeposit;
   final Map items;
   @override
   State<_ChargeResponse> createState() => _ChargeResponseState();
@@ -385,7 +461,7 @@ class _ChargeResponseState extends State<_ChargeResponse> {
         _answers.length == widget.items.length &&
         (disputed.isEmpty || _reason.isNotEmpty);
     return AlertDialog(
-      title: const Text('Review deposit settlement'),
+      title: const Text('Review additional charges'),
       content: SizedBox(
         width: 420,
         child: SingleChildScrollView(
@@ -394,7 +470,11 @@ class _ChargeResponseState extends State<_ChargeResponse> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (widget.items.isEmpty)
-                const Text('You are agreeing to a full deposit refund.'),
+                Text(
+                  widget.hasDeposit
+                      ? 'You are agreeing to a full deposit refund.'
+                      : 'There are no additional charges to review.',
+                ),
               for (final key in widget.items.keys.cast<String>()) ...[
                 Text(
                   '${ChargeType.values.byName(key).label} · ${pkr(widget.items[key]['amount'] as int)}',

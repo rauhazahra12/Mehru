@@ -4,6 +4,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import 'activity_repository.dart';
+import 'safety_repository.dart';
+import '../services/firestore_photo_service.dart';
 import '../services/private_evidence_service.dart';
 
 typedef ChatData = Map<String, dynamic>;
@@ -11,12 +13,27 @@ typedef ChatData = Map<String, dynamic>;
 class ChatRepository {
   FirebaseFirestore get _db => FirebaseFirestore.instance;
   CollectionReference<ChatData> get _chats => _db.collection('conversations');
-  final evidence = PrivateEvidenceService();
+  final _evidence = PrivateEvidenceService();
+
+  static String _attachmentId(String messageId) => 'firestore_$messageId';
+
+  Future<Uint8List> readAttachment(
+    String chatId,
+    String messageId,
+    String attachment,
+  ) {
+    if (attachment != _attachmentId(messageId)) {
+      return _evidence.readScoped('chat', chatId, messageId, attachment);
+    }
+    final post = _chats.doc(chatId).collection('messages').doc(messageId);
+    return FirestorePhotoService.read(post);
+  }
 
   String get uid {
     final user = FirebaseAuth.instance.currentUser;
-    if (user == null || !user.emailVerified)
+    if (user == null || !user.emailVerified) {
       throw StateError('Verify your email to use Chats.');
+    }
     return user.uid;
   }
 
@@ -35,8 +52,10 @@ class ChatRepository {
 
   Future<String> start(String lenderId) async {
     final customer = uid;
-    if (customer == lenderId)
+    if (customer == lenderId) {
       throw StateError('Choose another storefront to start a chat.');
+    }
+    await SafetyRepository().requireUnblocked(lenderId);
     final id = '${customer}_$lenderId';
     final ref = _chats.doc(id);
     await _db.runTransaction((tx) async {
@@ -74,31 +93,30 @@ class ChatRepository {
     String? outfitId,
     String? bookingId,
     Uint8List? image,
-    String? imageType,
   }) async {
     final sender = uid;
     final message = text.trim().isEmpty && image != null
         ? 'Photograph'
         : text.trim();
-    if (message.isEmpty || message.length > 2000)
+    if (message.isEmpty || message.length > 2000) {
       throw StateError('Write a message of up to 2,000 characters.');
-    if (ChatSafety.needsWarning(message) && !acknowledged)
+    }
+    if (ChatSafety.needsWarning(message) && !acknowledged) {
       throw StateError('Acknowledge the safety notice to send.');
+    }
     final ref = _chats.doc(id);
+    final current = (await ref.get()).data();
+    if (current == null || !(current['participants'] as List).contains(sender)) {
+      throw StateError('This conversation is unavailable.');
+    }
+    final other = current[sender == current['customerId'] ? 'lenderId' : 'customerId'] as String;
+    await SafetyRepository().requireUnblocked(other);
     final post = ref.collection('messages').doc();
-    final attachment = image == null
-        ? null
-        : await evidence.uploadScoped(
-            scope: 'chat',
-            bookingId: id,
-            reference: post.id,
-            bytes: image,
-            contentType: imageType!,
-          );
     await _db.runTransaction((tx) async {
       final chat = (await tx.get(ref)).data();
-      if (chat == null || !(chat['participants'] as List).contains(sender))
+      if (chat == null || !(chat['participants'] as List).contains(sender)) {
         throw StateError('This conversation is unavailable.');
+      }
       final customer = sender == chat['customerId'];
       final sentKey = customer ? 'customerSent' : 'lenderSent';
       final receivedKey = customer ? 'lenderSent' : 'customerSent';
@@ -111,10 +129,13 @@ class ChatRepository {
         'sequence': (chat[sentKey] as int) + (chat[receivedKey] as int) + 1,
         'senderSequence': (chat[sentKey] as int) + 1,
         if (acknowledged) 'safetyAcknowledgedAt': now,
-        if (outfitId != null) 'outfitId': outfitId,
-        if (bookingId != null) 'bookingId': bookingId,
-        if (attachment != null) 'attachment': attachment,
+        'outfitId': ?outfitId,
+        'bookingId': ?bookingId,
+        if (image != null) 'attachment': _attachmentId(post.id),
       });
+      if (image != null) {
+        FirestorePhotoService.writeParts(post, image, tx.set);
+      }
       tx.update(ref, {
         sentKey: (chat[sentKey] as int) + 1,
         'latestId': post.id,
@@ -137,13 +158,15 @@ class ChatRepository {
     final ref = _chats.doc(id);
     await _db.runTransaction((tx) async {
       final chat = (await tx.get(ref)).data();
-      if (chat == null || !(chat['participants'] as List).contains(user))
+      if (chat == null || !(chat['participants'] as List).contains(user)) {
         return;
+      }
       final customer = user == chat['customerId'];
       final read = customer ? 'customerRead' : 'lenderRead';
       final received = chat[customer ? 'lenderSent' : 'customerSent'] as int;
-      if (seen > (chat[read] as int) && seen <= received)
+      if (seen > (chat[read] as int) && seen <= received) {
         tx.update(ref, {read: seen});
+      }
     });
   }
 
@@ -183,7 +206,7 @@ abstract final class ChatSafety {
     caseSensitive: false,
   );
   static final _officialCheckout = RegExp(
-    r'\b(?:in|via|through|using)\s+(?:the\s+)?(?:official\s+)?(?:mehru\s+)?(?:split\s+)?checkout\b',
+    r'\b(?:in|via|through|using)\s+(?:the\s+)?(?:official\s+)?(?:mehru\s+)?checkout\b',
     caseSensitive: false,
   );
 

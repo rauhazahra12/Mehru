@@ -86,7 +86,6 @@ class _ProfileCompletionScreenState extends State<ProfileCompletionScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const MehruHeader(
-                  eyebrow: 'M E H R U  /  T R U S T   P R O F I L E',
                   title: 'Complete your profile.',
                   subtitle:
                       'Your name, contact number, and city help coordinate safe in-person outfit collection and return.',

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../core/theme/mehru_colors.dart';
 import '../core/theme/mehru_typography.dart';
 
@@ -44,12 +45,15 @@ class MehruButton extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text(
-                label,
-                style: MehruTypography.button(
-                  color: variant == MehruButtonVariant.primary
-                      ? Colors.white
-                      : MehruColors.wine,
+              Flexible(
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: MehruTypography.button(
+                    color: variant == MehruButtonVariant.primary
+                        ? Colors.white
+                        : MehruColors.wine,
+                  ),
                 ),
               ),
               if (icon != null) ...[

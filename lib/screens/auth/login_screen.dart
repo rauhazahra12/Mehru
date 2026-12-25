@@ -67,7 +67,6 @@ class _LoginScreenState extends State<LoginScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 MehruHeader(
-                  eyebrow: 'M E H R U  /  M E M B E R   A C C E S S',
                   title: 'Welcome back.',
                   subtitle: 'Log in to pick up where you left off.',
                   showBackButton: true,

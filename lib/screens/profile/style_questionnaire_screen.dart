@@ -185,7 +185,6 @@ class _StyleQuestionnaireScreenState extends State<StyleQuestionnaireScreen> {
                 ],
               ),
               const MehruHeader(
-                eyebrow: 'M E H R U  /  S T Y L E   E D I T',
                 title: 'Your occasionwear taste.',
                 subtitle:
                     'Select what speaks to you. Optional preferences help tailor your discovery and Gul styling.',

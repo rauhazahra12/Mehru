@@ -3,7 +3,7 @@ import 'local_store.dart';
 /// Lightweight local persistence for non-sensitive UI state such as
 /// first-launch onboarding completion and whether mode selection was completed.
 class LocalStorageService {
-  static const String _fileName = 'mehru_local_prefs.json';
+  static const String fileName = 'mehru_local_prefs.json';
   static const String _onboardingKey = 'onboarding_completed';
   static const String _modeSelectedPrefix = 'mode_selected_';
   static const String _recentSearchesPrefix = 'recent_searches_';

@@ -161,6 +161,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
           setState(() => _customerIndex = 1);
         },
         onOpenProfile: () => setState(() => _customerIndex = 4),
+        onOpenGul: () => setState(() => _customerIndex = 2),
       ),
       const ExploreScreen(),
       GulScreen(key: ValueKey('gul-${auth.firebaseUser?.uid}')),

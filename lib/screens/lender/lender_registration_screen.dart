@@ -195,14 +195,12 @@ class _LenderRegistrationScreenState extends State<LenderRegistrationScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) => SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('M E H R U  /  L E N D E R', style: MehruTypography.eyebrow()),
-              const SizedBox(height: 6),
               Text('Lender Terms', style: MehruTypography.headlineMedium()),
               const SizedBox(height: 12),
               const Divider(),
@@ -245,7 +243,6 @@ class _LenderRegistrationScreenState extends State<LenderRegistrationScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 MehruHeader(
-                  eyebrow: 'M E H R U  /  L E N D E R   S E T U P',
                   title: widget.isEditing
                       ? 'Edit storefront.'
                       : 'Become a lender.',

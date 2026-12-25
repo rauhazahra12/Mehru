@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../core/theme/mehru_colors.dart';
+import 'outfit_photo.dart';
 
 String pkr(num amount) => 'PKR ${NumberFormat.decimalPattern().format(amount)}';
 
@@ -54,11 +55,7 @@ class OutfitThumbnail extends StatelessWidget {
       child: SizedBox.square(
         dimension: size,
         child: url?.isNotEmpty == true
-            ? Image.network(
-                url!,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => fallback,
-              )
+            ? OutfitPhoto(url!, fit: BoxFit.cover, fallback: fallback)
             : fallback,
       ),
     );

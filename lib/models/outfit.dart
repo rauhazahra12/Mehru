@@ -54,6 +54,8 @@ class Outfit {
     this.securityDepositPkr = 0,
     this.coverImageUrl,
     this.imageUrls = const [],
+    this.rentalEnabled = true,
+    this.isDemoListing = false,
     required this.city,
     required this.status,
     this.createdAt,
@@ -90,12 +92,15 @@ class Outfit {
   final int securityDepositPkr;
   final String? coverImageUrl;
   final List<String> imageUrls;
+  final bool rentalEnabled;
+  final bool isDemoListing;
   final String city;
   final OutfitStatus status;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
   bool get isPublished => status == OutfitStatus.published;
+  bool get canOpenDemoCheckout => isPublished && isDemoListing && !rentalEnabled;
 
   String? get primaryImageUrl {
     final cover = coverImageUrl?.trim();
@@ -146,6 +151,8 @@ class Outfit {
       securityDepositPkr: (data['securityDepositPkr'] as num?)?.toInt() ?? 0,
       coverImageUrl: data['coverImageUrl'] as String?,
       imageUrls: _stringList(data['imageUrls']),
+      rentalEnabled: data['rentalEnabled'] != false,
+      isDemoListing: data['mehruSeed'] == 'occasion-edit-v1',
       city: (data['city'] as String?) ?? '',
       status: OutfitStatus.fromString(data['status'] as String?),
       createdAt: _parseTimestamp(data['createdAt']),

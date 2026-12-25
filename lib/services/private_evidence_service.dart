@@ -14,6 +14,8 @@ class PrivateEvidenceService {
   // The separate rental media endpoint must verify the Firebase ID token and
   // authorize the scope and record on every request. Payment reads must match
   // the referenced proof document and its customer or authorized recipient.
+  // payment-central uses the booking's central payment proof. lender-payout
+  // uses the initial payout record and permits only its lender and verifier.
   // Charge and chat reads must match the linked private record and participant.
   // Uploads must validate role, eligible record state, content type and size,
   // and expire orphaned objects. The endpoint returns only opaque object IDs.
@@ -21,7 +23,8 @@ class PrivateEvidenceService {
     const String.fromEnvironment('PRIVATE_RENTAL_MEDIA_ENDPOINT'),
   );
 
-  bool get scopedConfigured => _scopedEndpoint?.scheme == 'https' && _scopedEndpoint!.host.isNotEmpty;
+  bool get scopedConfigured =>
+      _scopedEndpoint?.scheme == 'https' && _scopedEndpoint!.host.isNotEmpty;
 
   bool get isConfigured =>
       _endpoint?.scheme == 'https' && _endpoint!.host.isNotEmpty;
@@ -60,8 +63,13 @@ class PrivateEvidenceService {
     void Function(double)? onProgress,
   }) async {
     final response = await _scoped(
-      method: 'POST', scope: scope, resourceId: bookingId, reference: reference,
-      bytes: bytes, contentType: contentType, onProgress: onProgress,
+      method: 'POST',
+      scope: scope,
+      resourceId: bookingId,
+      reference: reference,
+      bytes: bytes,
+      contentType: contentType,
+      onProgress: onProgress,
     );
     final id = (jsonDecode(response.body) as Map)['id'];
     if (id is! String || !RegExp(r'^[a-zA-Z0-9_-]{1,100}$').hasMatch(id)) {
@@ -70,9 +78,18 @@ class PrivateEvidenceService {
     return id;
   }
 
-  Future<Uint8List> readScoped(String scope, String resourceId, String reference, String id) async {
+  Future<Uint8List> readScoped(
+    String scope,
+    String resourceId,
+    String reference,
+    String id,
+  ) async {
     final response = await _scoped(
-      method: 'GET', scope: scope, resourceId: resourceId, reference: reference, objectId: id,
+      method: 'GET',
+      scope: scope,
+      resourceId: resourceId,
+      reference: reference,
+      objectId: id,
     );
     return response.bodyBytes;
   }
@@ -87,9 +104,13 @@ class PrivateEvidenceService {
     String? contentType,
     void Function(double)? onProgress,
   }) async {
-    if (!scopedConfigured) throw StateError('Private media storage is unavailable.');
+    if (!scopedConfigured) {
+      throw StateError('Private media storage is unavailable.');
+    }
     final token = await FirebaseAuth.instance.currentUser?.getIdToken();
-    if (token == null) throw StateError('Sign in again to access private media.');
+    if (token == null) {
+      throw StateError('Sign in again to access private media.');
+    }
     final client = http.Client();
     try {
       final request = http.StreamedRequest(method, _scopedEndpoint!)
@@ -99,11 +120,13 @@ class PrivateEvidenceService {
           'X-Media-Scope': scope,
           'X-Resource-Id': resourceId,
           'X-Record-Id': reference,
-          if (objectId != null) 'X-Evidence-Id': objectId,
-          if (contentType != null) 'Content-Type': contentType,
+          'X-Evidence-Id': ?objectId,
+          'Content-Type': ?contentType,
         });
       if (bytes != null) request.contentLength = bytes.length;
-      final responseFuture = client.send(request).then(http.Response.fromStream);
+      final responseFuture = client
+          .send(request)
+          .then(http.Response.fromStream);
       if (bytes != null) {
         for (var offset = 0; offset < bytes.length; offset += 65536) {
           final end = (offset + 65536).clamp(0, bytes.length).toInt();
@@ -113,7 +136,9 @@ class PrivateEvidenceService {
         }
       }
       await request.sink.close();
-      final response = await responseFuture.timeout(const Duration(seconds: 45));
+      final response = await responseFuture.timeout(
+        const Duration(seconds: 45),
+      );
       if (![200, 201].contains(response.statusCode)) {
         throw StateError('Private media could not be accessed.');
       }
@@ -128,8 +153,9 @@ class PrivateEvidenceService {
     String bookingId,
     void Function(http.Request) configure,
   ) async {
-    if (!isConfigured)
+    if (!isConfigured) {
       throw StateError('Private evidence storage is unavailable.');
+    }
     final token = await FirebaseAuth.instance.currentUser?.getIdToken();
     if (token == null) throw StateError('Sign in again to access evidence.');
     final client = http.Client();

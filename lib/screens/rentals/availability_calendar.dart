@@ -60,9 +60,12 @@ class _AvailabilityCalendarState extends State<AvailabilityCalendar> {
                   : null,
               icon: const Icon(Icons.chevron_left),
             ),
-            Text(
-              DateFormat.yMMMM().format(_month),
-              style: Theme.of(context).textTheme.titleMedium,
+            Expanded(
+              child: Text(
+                DateFormat.yMMMM().format(_month),
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
             ),
             IconButton(
               tooltip: 'Next month',
@@ -208,8 +211,9 @@ class _ManageAvailabilityScreenState extends State<ManageAvailabilityScreen> {
           block ? 'Block this date?' : 'Remove manual block?',
           RentalDate.label(day),
         ) ||
-        !mounted)
+        !mounted) {
       return;
+    }
     setState(() => _busy = true);
     try {
       await context.read<RentalProvider>().repository.setManualBlock(
@@ -219,11 +223,12 @@ class _ManageAvailabilityScreenState extends State<ManageAvailabilityScreen> {
       );
     } catch (error) {
       debugPrint('Changing availability: $error');
-      if (mounted)
+      if (mounted) {
         showMessage(
           context,
           actionError(error, 'Could not change availability.'),
         );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -235,15 +240,17 @@ class _ManageAvailabilityScreenState extends State<ManageAvailabilityScreen> {
     body: StreamBuilder<Map<int, RentalDayKind>>(
       stream: _stream,
       builder: (context, snapshot) {
-        if (snapshot.hasError)
+        if (snapshot.hasError) {
           return Center(
             child: LoadFailure(
               'Could not load availability.',
               () => setState(_connect),
             ),
           );
-        if (!snapshot.hasData)
+        }
+        if (!snapshot.hasData) {
           return const Center(child: CircularProgressIndicator());
+        }
         final locks = snapshot.data!;
         return Center(
           child: ConstrainedBox(

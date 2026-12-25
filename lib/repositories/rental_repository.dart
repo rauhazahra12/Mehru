@@ -7,6 +7,7 @@ import '../models/outfit.dart';
 import '../models/rental_booking.dart';
 
 import 'activity_repository.dart';
+import 'safety_repository.dart';
 
 class RentalRepository {
   final _activity = ActivityRepository();
@@ -73,8 +74,9 @@ class RentalRepository {
 
   String _verifiedUid() {
     final user = _user;
-    if (user == null || !user.emailVerified)
+    if (user == null || !user.emailVerified) {
       throw StateError('Verify your email to manage rentals.');
+    }
     return user.uid;
   }
 
@@ -82,14 +84,50 @@ class RentalRepository {
     RentalQuote displayed, {
     required String note,
     required bool accepted,
+    String? conversationId,
+    String? revisionOf,
   }) async {
     final uid = _verifiedUid();
     if (!accepted) throw StateError('Accept the rental agreement to continue.');
-    if (displayed.outfit.lenderId == uid)
+    if (displayed.outfit.lenderId == uid) {
       throw StateError('You cannot rent your own outfit.');
+    }
+    await SafetyRepository().requireUnblocked(displayed.outfit.lenderId);
     displayed.validate();
     final ref = _bookings.doc();
-    await _db.runTransaction((tx) async {
+    final dealKey = _db
+        .collection('deal_keys')
+        .doc('${uid}_${displayed.outfit.id}');
+    return _db.runTransaction((tx) async {
+      final existing = (await tx.get(dealKey)).data()?['bookingId'] as String?;
+      if (existing != null) {
+        final current = RentalBooking.fromDoc(
+          await tx.get(_bookings.doc(existing)),
+        );
+        if ([
+          RentalStatus.requested,
+          RentalStatus.awaitingPayment,
+        ].contains(current.status)) {
+          if (conversationId != null &&
+              current.data['conversationId'] == null) {
+            tx.update(_bookings.doc(existing), {
+              'conversationId': conversationId,
+            });
+          }
+          return existing;
+        }
+      }
+      if (revisionOf != null) {
+        final previous = RentalBooking.fromDoc(
+          await tx.get(_bookings.doc(revisionOf)),
+        );
+        if (previous.customerId != uid ||
+            previous.outfitId != displayed.outfit.id ||
+            previous.status != RentalStatus.changesRequested ||
+            existing != revisionOf) {
+          throw StateError('This deal revision is no longer available.');
+        }
+      }
       final outfitDoc = await tx.get(_outfit(displayed.outfit.id));
       final lenderDoc = await tx.get(_lender(displayed.lender.uid));
       final customer = await tx.get(
@@ -126,14 +164,19 @@ class RentalRepository {
       }
       tx.set(ref, {
         'customerId': uid,
+        'paymentPlan': 'central',
+        'conversationId': ?conversationId,
+        'revisionOf': ?revisionOf,
         'lenderId': quote.lender.uid,
         'outfitId': quote.outfit.id,
         'customerName': customer.data()!['fullName'],
         'lenderName': quote.lender.storefrontName,
         'outfitSnapshot': quote.outfitSnapshot,
         'styleSnapshot': {
-          'city': quote.outfit.city, 'occasions': quote.outfit.occasions,
-          'colors': quote.outfit.colors, 'styles': quote.outfit.styleTags,
+          'city': quote.outfit.city,
+          'occasions': quote.outfit.occasions,
+          'colors': quote.outfit.colors,
+          'styles': quote.outfit.styleTags,
         },
         'period': quote.period.toMap(),
         'reservedEnd': quote.period.end + quote.buffer,
@@ -163,9 +206,20 @@ class RentalRepository {
           RentalStatus.requested.name: FieldValue.serverTimestamp(),
         },
       });
-      _activity.add(tx, recipient: quote.lender.uid, source: 'booking', record: ref.id, event: 'requested');
+      tx.set(dealKey, {
+        'bookingId': ref.id,
+        'customerId': uid,
+        'outfitId': quote.outfit.id,
+      });
+      _activity.add(
+        tx,
+        recipient: quote.lender.uid,
+        source: 'booking',
+        record: ref.id,
+        event: 'requested',
+      );
+      return ref.id;
     });
-    return ref.id;
   }
 
   Future<void> accept(String id) async {
@@ -186,7 +240,14 @@ class RentalRepository {
       final privateContact = await tx.get(
         _db.collection(AppConstants.lendersPrivateCollection).doc(uid),
       );
-      final wallets = await tx.get(_db.collection('lender_payment_settings').doc(uid));
+      final wallets = await tx.get(
+        _db.collection('lender_payment_settings').doc(uid),
+      );
+      if (booking.isCentralPayment && wallets.data()?['easypaisa'] is! Map) {
+        throw StateError(
+          'Save your Easypaisa payout details in Studio before confirming this deal.',
+        );
+      }
       final dates = booking.period.reservedDays(booking.buffer).toList();
       for (final day in dates) {
         if ((await tx.get(_lock(booking.outfitId, day))).exists) {
@@ -224,15 +285,77 @@ class RentalRepository {
         });
       }
       tx.set(ref.collection('private_checkout').doc('wallets'), {
-        ...?wallets.data(), 'email': _user!.email,
+        if (booking.isCentralPayment) ...{
+          'easypaisa': wallets.data()!['easypaisa'],
+          'savedAt': FieldValue.serverTimestamp(),
+        } else
+          ...?wallets.data(),
+        'email': _user!.email,
       });
       tx.update(ref, {
         ..._transition(RentalStatus.awaitingPayment),
         'expiresAt': Timestamp.fromDate(expires),
       });
-      _activity.add(tx, recipient: booking.customerId, source: 'booking', record: id, event: 'awaitingPayment');
+      _activity.add(
+        tx,
+        recipient: booking.customerId,
+        source: 'booking',
+        record: id,
+        event: 'awaitingPayment',
+      );
     });
   }
+
+  Future<void> requestChanges(
+    String id,
+    String reason, {
+    RentalPeriod? proposedPeriod,
+  }) async {
+    final uid = _verifiedUid();
+    final ref = _bookings.doc(id);
+    if (reason.trim().isEmpty || reason.trim().length > 500) {
+      throw StateError('Explain the changes in up to 500 characters.');
+    }
+    await _db.runTransaction((tx) async {
+      final booking = RentalBooking.fromDoc(await tx.get(ref));
+      if (!booking.usesDeal ||
+          booking.lenderId != uid ||
+          booking.status != RentalStatus.requested ||
+          booking.canExpire) {
+        throw StateError('This deal can no longer be revised.');
+      }
+      proposedPeriod?.validate(buffer: booking.buffer);
+      tx.update(ref, {
+        ..._transition(RentalStatus.changesRequested),
+        'changeRequest': reason.trim(),
+        if (proposedPeriod != null) 'proposedPeriod': proposedPeriod.toMap(),
+      });
+      _activity.add(
+        tx,
+        recipient: booking.customerId,
+        source: 'booking',
+        record: id,
+        event: 'changesRequested',
+      );
+    });
+  }
+
+  Stream<List<RentalBooking>> watchConversationDeals(
+    String conversation,
+    String uid, {
+    required bool customer,
+  }) => _bookings
+      .where('conversationId', isEqualTo: conversation)
+      .where(customer ? 'customerId' : 'lenderId', isEqualTo: uid)
+      .snapshots()
+      .map(
+        (snapshot) => snapshot.docs.map(RentalBooking.fromDoc).toList()
+          ..sort(
+            (a, b) => (b.createdAt?.millisecondsSinceEpoch ?? 0).compareTo(
+              a.createdAt?.millisecondsSinceEpoch ?? 0,
+            ),
+          ),
+      );
 
   Future<void> close(
     String id,
@@ -244,18 +367,22 @@ class RentalRepository {
     await _db.runTransaction((tx) async {
       final booking = RentalBooking.fromDoc(await tx.get(ref));
       final requested = booking.status == RentalStatus.requested;
+      final changes = booking.status == RentalStatus.changesRequested;
       final awaiting = booking.status == RentalStatus.awaitingPayment;
-      final confirmed = booking.status == RentalStatus.confirmed &&
-          booking.data['collectionCustomer'] == null && booking.data['collectionLender'] == null;
+      final confirmed =
+          booking.status == RentalStatus.confirmed &&
+          booking.data['collectionCustomer'] == null &&
+          booking.data['collectionLender'] == null;
       final eligible = uid == booking.lenderId || uid == booking.customerId;
       final allowed = switch (target) {
         RentalStatus.rejected => requested && uid == booking.lenderId,
-        RentalStatus.cancelled => requested || awaiting || confirmed,
+        RentalStatus.cancelled => requested || changes || awaiting || confirmed,
         RentalStatus.expired => booking.canExpire,
         _ => false,
       };
-      if (!eligible || !allowed)
+      if (!eligible || !allowed) {
         throw StateError('This rental can no longer be changed.');
+      }
       final locks = <DocumentReference<Map<String, dynamic>>>[];
       if (awaiting || confirmed) {
         for (final day in booking.period.reservedDays(booking.buffer)) {
@@ -265,8 +392,13 @@ class RentalRepository {
       }
       final payments = <DocumentReference<Map<String, dynamic>>>[];
       if ((awaiting || confirmed) && target != RentalStatus.rejected) {
-        for (final component in ['commission', 'lender']) {
-          final payment = _db.collection('rental_payments').doc('${id}_$component');
+        for (final component
+            in booking.isCentralPayment
+                ? ['central']
+                : ['commission', 'lender']) {
+          final payment = _db
+              .collection('rental_payments')
+              .doc('${id}_$component');
           if ((await tx.get(payment)).exists) payments.add(payment);
         }
       }
@@ -282,8 +414,15 @@ class RentalRepository {
         if (target == RentalStatus.cancelled || target == RentalStatus.expired)
           'settlementStatus': 'refundReview',
       });
-      _activity.add(tx, recipient: uid == booking.customerId ? booking.lenderId : booking.customerId,
-        source: 'booking', record: id, event: target.name);
+      _activity.add(
+        tx,
+        recipient: uid == booking.customerId
+            ? booking.lenderId
+            : booking.customerId,
+        source: 'booking',
+        record: id,
+        event: target.name,
+      );
     });
   }
 
@@ -302,8 +441,9 @@ class RentalRepository {
     await _db.runTransaction((tx) async {
       final lock = await tx.get(ref);
       if (block) {
-        if (lock.exists)
+        if (lock.exists) {
           throw StateError('This day already has a reservation or block.');
+        }
         tx.set(ref, {
           'outfitId': outfit.id,
           'lenderId': uid,
@@ -341,8 +481,15 @@ class RentalRepository {
           'disputeReason': reason,
           'disputeOpenedBy': uid,
         });
-        _activity.add(tx, recipient: uid == booking.customerId ? booking.lenderId : booking.customerId,
-          source: 'booking', record: id, event: 'disputed');
+        _activity.add(
+          tx,
+          recipient: uid == booking.customerId
+              ? booking.lenderId
+              : booking.customerId,
+          source: 'booking',
+          record: id,
+          event: 'disputed',
+        );
       } else {
         if (uid != booking.lenderId ||
             booking.status != RentalStatus.collected ||
@@ -351,7 +498,13 @@ class RentalRepository {
           throw StateError('This rental cannot be marked overdue.');
         }
         tx.update(ref, _transition(RentalStatus.overdue));
-        _activity.add(tx, recipient: booking.customerId, source: 'booking', record: id, event: 'overdue');
+        _activity.add(
+          tx,
+          recipient: booking.customerId,
+          source: 'booking',
+          record: id,
+          event: 'overdue',
+        );
       }
     });
   }
@@ -367,7 +520,9 @@ class RentalRepository {
       final booking = RentalBooking.fromDoc(await tx.get(ref));
       final lender = booking.lenderId == uid;
       if (!returning && booking.data['depositStatus'] != 'held') {
-        throw StateError('The lender must confirm cash receipt before collection.');
+        throw StateError(
+          'The lender must confirm cash receipt before collection.',
+        );
       }
       final validStatus =
           booking.data['paymentStatus'] == 'paid' &&
@@ -389,6 +544,11 @@ class RentalRepository {
       }
       final now = FieldValue.serverTimestamp();
       final bothConfirmed = booking.data[otherKey] != null;
+      if (bothConfirmed && !returning && booking.isCentralPayment) {
+        tx.update(_db.collection('rental_payments').doc('${id}_central'), {
+          'payoutEligibleAt': now,
+        });
+      }
       tx.update(ref, {
         key: {...checklist, 'confirmedAt': now},
         'updatedAt': now,
@@ -401,9 +561,13 @@ class RentalRepository {
           (returning ? 'returnedAt' : 'collectedAt'): now,
         },
       });
-      _activity.add(tx, recipient: lender ? booking.customerId : booking.lenderId,
-        source: 'booking', record: id,
-        event: bothConfirmed ? (returning ? 'returned' : 'collected') : key);
+      _activity.add(
+        tx,
+        recipient: lender ? booking.customerId : booking.lenderId,
+        source: 'booking',
+        record: id,
+        event: bothConfirmed ? (returning ? 'returned' : 'collected') : key,
+      );
     });
   }
 

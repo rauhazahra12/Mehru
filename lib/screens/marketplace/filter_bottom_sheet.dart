@@ -129,19 +129,11 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'M E H R U  /  R E F I N E',
-                          style: MehruTypography.eyebrow(),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Filters & Sort',
-                          style: MehruTypography.headlineMedium(),
-                        ),
-                      ],
+                    Expanded(
+                      child: Text(
+                        'Filters & Sort',
+                        style: MehruTypography.headlineMedium(),
+                      ),
                     ),
                     TextButton(
                       onPressed: _reset,
@@ -204,6 +196,7 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
                       _FilterLabel('City'),
                       DropdownButtonFormField<String>(
                         initialValue: _city,
+                        isExpanded: true,
                         decoration: const InputDecoration(
                           hintText: 'All cities in Pakistan',
                         ),
@@ -273,16 +266,21 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            'PKR ${_pkr.format(_priceRange.start.round())}',
-                            style: MehruTypography.titleMedium(
-                              color: MehruColors.wine,
+                          Expanded(
+                            child: Text(
+                              'PKR ${_pkr.format(_priceRange.start.round())}',
+                              style: MehruTypography.titleMedium(
+                                color: MehruColors.wine,
+                              ),
                             ),
                           ),
-                          Text(
-                            'PKR ${_pkr.format(_priceRange.end.round())}',
-                            style: MehruTypography.titleMedium(
-                              color: MehruColors.wine,
+                          Expanded(
+                            child: Text(
+                              'PKR ${_pkr.format(_priceRange.end.round())}',
+                              textAlign: TextAlign.end,
+                              style: MehruTypography.titleMedium(
+                                color: MehruColors.wine,
+                              ),
                             ),
                           ),
                         ],

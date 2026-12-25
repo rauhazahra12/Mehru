@@ -1,3 +1,4 @@
+import '../mehr/mehr_screen.dart';
 import 'package:flutter/material.dart';
 
 import '../notifications/notification_screen.dart';
@@ -118,6 +119,23 @@ class _StudioScreenState extends State<StudioScreen> {
                   'Could not load your storefront.',
                   () => lender.loadLenderData(uid),
                 ),
+              if (profile != null && auth.firebaseUser?.emailVerified == true) ...[
+                MehruCard(
+                  backgroundColor: MehruColors.blushLight,
+                  onTap: () => Navigator.push(context, MaterialPageRoute<void>(
+                    builder: (_) => MehrScreen(lender: profile),
+                  )),
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: ClipOval(child: Image.asset('assets/mehr.png', width: 52, height: 52,
+                      fit: BoxFit.cover, errorBuilder: (_, _, _) => const Icon(Icons.local_florist_outlined))),
+                    title: Text('Meet Mehr', style: MehruTypography.headlineMedium()),
+                    subtitle: const Text('Your AI Business Assistant'),
+                    trailing: const Icon(Icons.chevron_right),
+                  ),
+                ),
+                const SizedBox(height: 15),
+              ],
               MehruButton(
                 label: 'Add new outfit',
                 icon: Icons.add,
@@ -155,13 +173,15 @@ class _StudioScreenState extends State<StudioScreen> {
               StreamBuilder<List<Outfit>>(
                 stream: _inventory,
                 builder: (context, snapshot) {
-                  if (snapshot.hasError)
+                  if (snapshot.hasError) {
                     return LoadFailure(
                       'Could not load inventory.',
                       () => setState(() => _connect(uid)),
                     );
-                  if (!snapshot.hasData)
+                  }
+                  if (!snapshot.hasData) {
                     return const Center(child: CircularProgressIndicator());
+                  }
                   final outfits = snapshot.data!;
                   final attention = outfits
                       .where(
@@ -228,13 +248,15 @@ class _StudioScreenState extends State<StudioScreen> {
               StreamBuilder<List<RentalBooking>>(
                 stream: _rentals,
                 builder: (context, snapshot) {
-                  if (snapshot.hasError)
+                  if (snapshot.hasError) {
                     return LoadFailure(
                       'Could not load rental activity.',
                       () => setState(() => _connect(uid)),
                     );
-                  if (!snapshot.hasData)
+                  }
+                  if (!snapshot.hasData) {
                     return const Center(child: CircularProgressIndicator());
+                  }
                   final bookings = [...snapshot.data!]
                     ..sort(
                       (a, b) => (b.updatedAt?.millisecondsSinceEpoch ?? 0)

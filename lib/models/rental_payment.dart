@@ -1,4 +1,5 @@
 enum PaymentComponent {
+  central('Payment to Mehru'),
   commission('Mehru commission'),
   lender('Lender payment');
 
@@ -33,9 +34,34 @@ enum PaymentStatus {
 int rentalCommission(int rental) => (rental * 15 + 50) ~/ 100;
 
 const commissionPolicy =
-    'Mehru charges a 15% commission on your rental price, collected directly '
-    'from the customer during checkout. You receive the remaining 85% and the '
-    'full refundable security deposit.';
+    "Mehru collects the customer's rental payment and deducts a 15% "
+    'commission from the rental price. Your remaining rental earnings will '
+    'be transferred to your registered Easypaisa account after verification '
+    'and the applicable payout conditions are satisfied.';
+
+const centralCheckoutPolicy =
+    'Pay the full rental price to Mehru through checkout. Mehru verifies the payment and handles the lender payout.';
+
+const lenderPayoutConditions =
+    'Rental earnings are eligible for manual payout after payment verification '
+    'and completion of both collection checklists.';
+
+enum PayoutStatus {
+  pending('Pending'),
+  sent('Sent'),
+  received('Received'),
+  disputed('Disputed');
+
+  const PayoutStatus(this.label);
+  final String label;
+}
+
+String payoutStatusLabel(Map? payout) => PayoutStatus.values
+    .firstWhere(
+      (status) => status.name == payout?['status'],
+      orElse: () => PayoutStatus.pending,
+    )
+    .label;
 
 const demoPaymentNotice =
     'Academic simulation. Do not send real money or upload a real wallet receipt.';
